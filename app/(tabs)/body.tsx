@@ -32,10 +32,14 @@ import { supabase } from "../../src/lib/supabase";
 import { useAnimatedKeyboardPadding } from "../../src/lib/Useanimatedkeyboardpadding";
 import { refreshProps } from "../../src/data/resource";
 import type { BodyData } from "../../src/data/types";
-import { useTheme } from "../../src/theme/ThemeProvider";
+import {
+  useSemanticColors,
+  type SemanticColors,
+} from "../../src/theme/semantic";
 import { spacing } from "../../src/theme/spacing";
 
 const MAX_HISTORY_ROWS = 7;
+const HEALTH_SOURCE = Platform.OS === "ios" ? "Apple Health" : "Health Connect";
 
 const SLOTS: { key: PhotoSlot; label: string }[] = [
   { key: "front", label: "Front" },
@@ -43,19 +47,8 @@ const SLOTS: { key: PhotoSlot; label: string }[] = [
   { key: "back", label: "Back" },
 ];
 
-const C = {
-  ink: "#16221D",
-  primary: "#1F4D3F",
-  primaryTint: "#E8F0EB",
-  surface: "#FFFFFF",
-  track: "#EEF1EE",
-  muted: "#66726B",
-  red: "#C94444",
-  redTint: "#FCEDEB",
-  white: "#FFFFFF",
-  border: "rgba(120,138,127,0.28)",
-  backdrop: "rgba(8,16,12,0.55)",
-};
+// Dim layer behind dialogs. Scrims are the one colour that isn't themed.
+const SCRIM = "rgba(0,0,0,0.5)";
 
 type PhotoAction = "camera" | "library" | "remove";
 type WeightEntry = { date: string; value: number };
@@ -92,7 +85,9 @@ function changeFromPrevious(
 }
 
 function BodyContent({ data }: { data: BodyData }) {
-  const { colors } = useTheme();
+  const t = useSemanticColors();
+  const styles = useMemo(() => createStyles(t), [t]);
+
   // The weight dialog glides up with the keyboard instead of jumping.
   const weightDialogPadding = useAnimatedKeyboardPadding(24, 24);
   const [photos, setPhotos] = useState<ProgressPhotos>({});
@@ -270,8 +265,8 @@ function BodyContent({ data }: { data: BodyData }) {
     Alert.alert(
       hasSynced ? "Health sync" : "No measurements synced",
       Platform.OS === "ios"
-        ? "Vita reads weight from Apple Health when Body Mass access is allowed. Open the Health app, check your Weight records and Vita's read permission, then return and refresh."
-        : "Vita reads weight from Health Connect when Body Mass access is allowed. Open Health Connect, check app permissions and make sure a connected app has saved a Weight record, then return and refresh.",
+        ? "Vīta reads weight from Apple Health when Body Mass access is allowed. Open the Health app, check your Weight records and Vīta's read permission, then return and refresh."
+        : "Vīta reads weight from Health Connect when Body Mass access is allowed. Open Health Connect, check app permissions and make sure a connected app has saved a Weight record, then return and refresh.",
       [{ text: "OK" }],
     );
   }
@@ -329,7 +324,7 @@ function BodyContent({ data }: { data: BodyData }) {
       ]);
       setWeightInput("");
       setWeightModalVisible(false);
-      Alert.alert("Weight saved", "Your measurement has been saved to your account.");
+      setSuccessMessage("Weight saved");
     } catch (saveError) {
       Alert.alert(
         "Couldn't save weight",
@@ -459,115 +454,155 @@ function BodyContent({ data }: { data: BodyData }) {
     }
   }
 
+  const latest = rows[0];
+  const latestChange = latest
+    ? changeFromPrevious(latest.value, entries[1]?.value)
+    : undefined;
+
   return (
     <View style={styles.screen}>
       {/* WEIGHT */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeaderText}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Weight</Text>
-            <Text style={styles.sectionSubtitle}>From your health app and manual entries</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Weight
+          </Text>
+
+          <View style={styles.headerActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Health sync help"
+              onPress={showSyncHelp}
+              hitSlop={8}
+              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            >
+              <Ionicons name="information-circle-outline" size={22} color={t.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add weight"
+              onPress={() => setWeightModalVisible(true)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.textAction, pressed && styles.pressed]}
+            >
+              <Ionicons name="add" size={20} color={t.primary} />
+              <Text style={styles.textActionLabel}>Add</Text>
+            </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Health sync help"
-            onPress={showSyncHelp}
-            hitSlop={6}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-          >
-            <Ionicons name="help-circle-outline" size={22} color={C.primary} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setWeightModalVisible(true)}
-            style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-          >
-            <Ionicons name="add" size={18} color={C.white} />
-            <Text style={styles.addButtonText}>Add weight</Text>
-          </Pressable>
         </View>
 
-        {rows.length > 0 ? (
-          <View style={styles.card}>
-            {rows.map((entry, index) => {
-              const previous = entries[index + 1]?.value;
-              const difference =
-                previous === undefined ? undefined : entry.value - previous;
-              const isManualOnly =
-                manualRows.some((manual) => manual.date === entry.date) &&
-                !healthEntries.some((health) => health.date === entry.date);
-              const isLast = index === rows.length - 1;
+        {latest ? (
+          <>
+            <View style={styles.latestCard}>
+              <View style={styles.latestTopRow}>
+                <View style={styles.latestLabelWrap}>
+                  <View style={styles.latestIcon}>
+                    <Ionicons name="scale-outline" size={18} color={t.primary} />
+                  </View>
+                  <Text style={styles.latestLabel}>LATEST WEIGHT</Text>
+                </View>
+                <View style={styles.latestPill}>
+                  <View style={styles.latestDot} />
+                  <Text style={styles.latestPillText}>Current</Text>
+                </View>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryValue}>{formatNumber(latest.value, 1)}</Text>
+                <Text style={styles.summaryUnit}>kg</Text>
+              </View>
+              <View style={styles.latestBottomRow}>
+                <Text style={styles.caption}>{formatShortDate(latest.date)}</Text>
+                {latestChange ? (
+                  <View style={styles.changePill}>
+                    <Text style={styles.changePillText}>{latestChange}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
 
-              return (
-                <View
-                  key={entry.date}
-                  style={[styles.row, !isLast && styles.rowDivider]}
-                >
-                  <View style={styles.rowInfo}>
-                    <Text style={styles.rowDate}>{formatShortDate(entry.date)}</Text>
-                    <View style={styles.rowMeta}>
-                      {difference !== undefined && difference !== 0 ? (
-                        <Ionicons
-                          name={difference < 0 ? "arrow-down" : "arrow-up"}
-                          size={12}
-                          color={C.muted}
-                        />
-                      ) : null}
-                      <Text style={styles.rowMetaText}>
-                        {changeFromPrevious(entry.value, previous) ??
-                          (isManualOnly ? "Added by you" : "From health app")}
+            <View style={styles.historyHeader}>
+              <Text style={styles.historyTitle}>Recent measurements</Text>
+              <Text style={styles.caption}>{rows.length} {rows.length === 1 ? "entry" : "entries"}</Text>
+            </View>
+            <View style={styles.card}>
+              {rows.map((entry, index) => {
+                const previous = entries[index + 1]?.value;
+                const isManual = manualRows.some((manual) => manual.date === entry.date);
+                // Show delete for every manual entry, even when a health-app
+                // reading exists on the same date. Deleting the manual row will
+                // reveal the health-app reading again.
+                const isLast = index === rows.length - 1;
+                const change = changeFromPrevious(entry.value, previous);
+
+                return (
+                  <View
+                    key={entry.date}
+                    style={[styles.row, !isLast && styles.rowDivider]}
+                  >
+                    <View style={styles.rowInfo}>
+                      <Text style={styles.rowDate}>{formatShortDate(entry.date)}</Text>
+                      <Text style={styles.caption}>
+                        {isManual ? "Manual entry" : HEALTH_SOURCE}
                       </Text>
                     </View>
+
+                    <View style={styles.rowValue}>
+                      <Text style={styles.rowWeight}>
+                        {formatNumber(entry.value, 1)}
+                        <Text style={styles.rowUnit}> kg</Text>
+                      </Text>
+                      {change ? <Text style={styles.caption}>{change}</Text> : null}
+                    </View>
+
+                    {isManual ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete weight entry for ${formatShortDate(entry.date)}`}
+                        disabled={deletingDate === entry.date}
+                        onPress={() => setPendingDelete(entry)}
+                        style={({ pressed }) => [styles.rowDelete, pressed && styles.pressed]}
+                        hitSlop={6}
+                      >
+                        {deletingDate === entry.date ? (
+                          <ActivityIndicator size="small" color={t.danger} />
+                        ) : (
+                          <Ionicons name="trash-outline" size={18} color={t.textSecondary} />
+                        )}
+                      </Pressable>
+                    ) : (
+                      <View style={styles.rowDeleteSpacer} />
+                    )}
                   </View>
+                );
+              })}
+            </View>
 
-                  <Text style={styles.rowWeight}>
-                    {formatNumber(entry.value, 1)}
-                    <Text style={styles.rowUnit}> kg</Text>
-                  </Text>
-
-                  {isManualOnly ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete weight entry for ${formatShortDate(entry.date)}`}
-                      disabled={deletingDate === entry.date}
-                      onPress={() => setPendingDelete(entry)}
-                      style={({ pressed }) => [styles.rowDelete, pressed && styles.pressed]}
-                      hitSlop={6}
-                    >
-                      {deletingDate === entry.date ? (
-                        <ActivityIndicator size="small" color={C.red} />
-                      ) : (
-                        <Ionicons name="trash-outline" size={19} color={C.muted} />
-                      )}
-                    </Pressable>
-                  ) : (
-                    <View style={styles.rowDeleteSpacer} />
-                  )}
-                </View>
-              );
-            })}
-          </View>
+            <Text style={styles.footnote}>
+              You can delete manual entries here. Health app readings are managed in {HEALTH_SOURCE}.
+            </Text>
+          </>
         ) : (
           <View style={[styles.card, styles.empty]}>
             <Text style={styles.emptyTitle}>No weight entries yet</Text>
             <Text style={styles.emptyText}>
-              Add your weight now, or sync readings from your health app.
+              Add your weight, or sync readings from {HEALTH_SOURCE}.
             </Text>
             <View style={styles.emptyActions}>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setWeightModalVisible(true)}
-                style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.primaryButton, styles.emptyPrimary, pressed && styles.pressed]}
               >
-                <Ionicons name="add" size={18} color={C.white} />
-                <Text style={styles.addButtonText}>Add weight</Text>
+                <Text style={styles.primaryButtonText}>Add weight</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 onPress={showSyncHelp}
-                style={({ pressed }) => [styles.textButton, pressed && styles.pressed]}
+                hitSlop={6}
+                style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}
               >
-                <Text style={styles.textButtonText}>Set up health sync</Text>
+                <Text style={styles.linkButtonText}>Set up health sync</Text>
               </Pressable>
             </View>
           </View>
@@ -577,10 +612,10 @@ function BodyContent({ data }: { data: BodyData }) {
       {/* PROGRESS PHOTOS */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeaderText}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Progress photos</Text>
-            <Text style={styles.sectionSubtitle}>{photoCount} of 3 added</Text>
-          </View>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Progress photos
+          </Text>
+          <Text style={styles.caption}>{photoCount} of 3</Text>
         </View>
 
         <View style={styles.card}>
@@ -603,7 +638,7 @@ function BodyContent({ data }: { data: BodyData }) {
                     {item.label}
                   </Text>
                   {filled ? (
-                    <Ionicons name="checkmark-circle" size={14} color={C.primary} />
+                    <Ionicons name="checkmark-circle" size={14} color={t.primary} />
                   ) : null}
                 </Pressable>
               );
@@ -612,7 +647,11 @@ function BodyContent({ data }: { data: BodyData }) {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={hasPhoto ? `Change ${slot.label.toLowerCase()} photo` : `Add ${slot.label.toLowerCase()} photo`}
+            accessibilityLabel={
+              hasPhoto
+                ? `Change ${slot.label.toLowerCase()} photo`
+                : `Add ${slot.label.toLowerCase()} photo`
+            }
             disabled={busy}
             onPress={() => setPhotoMenuVisible(true)}
             style={styles.preview}
@@ -621,16 +660,16 @@ function BodyContent({ data }: { data: BodyData }) {
               <Image source={{ uri: activePhoto }} style={styles.previewImage} />
             ) : (
               <View style={styles.previewEmpty}>
-                <Ionicons name="camera-outline" size={30} color={C.muted} />
+                <Ionicons name="camera-outline" size={28} color={t.textSecondary} />
                 <Text style={styles.previewEmptyTitle}>
-                  No {slot.label.toLowerCase()} photo yet
+                  No {slot.label.toLowerCase()} photo
                 </Text>
-                <Text style={styles.previewEmptyText}>Tap to add one</Text>
+                <Text style={styles.caption}>Tap to add one</Text>
               </View>
             )}
             {busy ? (
               <View style={styles.previewBusy}>
-                <ActivityIndicator color={C.white} />
+                <ActivityIndicator color="#FFFFFF" />
               </View>
             ) : null}
           </Pressable>
@@ -646,11 +685,6 @@ function BodyContent({ data }: { data: BodyData }) {
                 busy && styles.disabled,
               ]}
             >
-              <Ionicons
-                name={hasPhoto ? "swap-horizontal" : "add"}
-                size={19}
-                color={C.white}
-              />
               <Text style={styles.primaryButtonText}>
                 {hasPhoto ? "Change photo" : "Add photo"}
               </Text>
@@ -668,7 +702,7 @@ function BodyContent({ data }: { data: BodyData }) {
                   busy && styles.disabled,
                 ]}
               >
-                <Ionicons name="trash-outline" size={20} color={C.red} />
+                <Ionicons name="trash-outline" size={20} color={t.danger} />
               </Pressable>
             ) : null}
           </View>
@@ -682,9 +716,9 @@ function BodyContent({ data }: { data: BodyData }) {
           style={[styles.feedback, error && styles.feedbackError]}
         >
           <Ionicons
-            name={error ? "alert-circle" : "checkmark-circle"}
+            name={error ? "alert-circle-outline" : "checkmark-circle-outline"}
             size={20}
-            color={error ? C.red : C.primary}
+            color={error ? t.danger : t.primary}
           />
           <Text style={styles.feedbackText}>{feedback}</Text>
           <Pressable
@@ -693,7 +727,7 @@ function BodyContent({ data }: { data: BodyData }) {
             onPress={() => setFeedback("")}
             hitSlop={10}
           >
-            <Ionicons name="close" size={18} color={C.muted} />
+            <Ionicons name="close" size={18} color={t.textSecondary} />
           </Pressable>
         </View>
       ) : null}
@@ -716,14 +750,14 @@ function BodyContent({ data }: { data: BodyData }) {
           <View style={styles.dialog}>
             <Text style={styles.dialogTitle}>Add weight</Text>
             <Text style={styles.dialogText}>
-              Enter your weight for today. It's saved to your Vita account.
+              Enter your weight for today. It's saved to your Vīta account.
             </Text>
             <View style={styles.inputRow}>
               <TextInput
                 value={weightInput}
                 onChangeText={setWeightInput}
                 placeholder="68.5"
-                placeholderTextColor="#98A29C"
+                placeholderTextColor={t.textSecondary}
                 keyboardType="decimal-pad"
                 returnKeyType="done"
                 onSubmitEditing={() => void saveManualWeight()}
@@ -751,14 +785,10 @@ function BodyContent({ data }: { data: BodyData }) {
                 accessibilityRole="button"
                 disabled={savingWeight}
                 onPress={() => void saveManualWeight()}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  styles.dialogPrimary,
-                  pressed && styles.pressed,
-                ]}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
               >
                 {savingWeight ? (
-                  <ActivityIndicator color={C.white} />
+                  <ActivityIndicator color={t.onPrimary} />
                 ) : (
                   <Text style={styles.primaryButtonText}>Save</Text>
                 )}
@@ -771,7 +801,7 @@ function BodyContent({ data }: { data: BodyData }) {
       {successMessage ? (
         <View pointerEvents="none" style={styles.toastWrap}>
           <View style={styles.toast}>
-            <Ionicons name="checkmark-circle" size={18} color={C.white} />
+            <Ionicons name="checkmark-circle" size={18} color={t.background} />
             <Text style={styles.toastText}>{successMessage}</Text>
           </View>
         </View>
@@ -820,7 +850,7 @@ function BodyContent({ data }: { data: BodyData }) {
                 ]}
               >
                 {deletingDate ? (
-                  <ActivityIndicator color={C.white} />
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.dangerButtonText}>Delete</Text>
                 )}
@@ -845,37 +875,44 @@ function BodyContent({ data }: { data: BodyData }) {
             accessibilityLabel="Close"
           />
           <View style={styles.sheet}>
-            <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>{slot.label} photo</Text>
 
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
-              onPress={() => performPhotoAction("camera")}
-            >
-              <Ionicons name="camera-outline" size={24} color={C.primary} />
-              <Text style={styles.sheetOptionText}>Take a photo</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
-              onPress={() => performPhotoAction("library")}
-            >
-              <Ionicons name="images-outline" size={24} color={C.primary} />
-              <Text style={styles.sheetOptionText}>Choose from gallery</Text>
-            </Pressable>
-
-            {hasPhoto ? (
+            <View style={styles.sheetGroup}>
               <Pressable
                 accessibilityRole="button"
-                style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
-                onPress={() => performPhotoAction("remove")}
+                style={({ pressed }) => [styles.sheetOption, styles.sheetDivider, pressed && styles.pressed]}
+                onPress={() => performPhotoAction("camera")}
               >
-                <Ionicons name="trash-outline" size={24} color={C.red} />
-                <Text style={[styles.sheetOptionText, { color: C.red }]}>Remove photo</Text>
+                <Ionicons name="camera-outline" size={22} color={t.text} />
+                <Text style={styles.sheetOptionText}>Take photo</Text>
               </Pressable>
-            ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.sheetOption,
+                  hasPhoto && styles.sheetDivider,
+                  pressed && styles.pressed,
+                ]}
+                onPress={() => performPhotoAction("library")}
+              >
+                <Ionicons name="images-outline" size={22} color={t.text} />
+                <Text style={styles.sheetOptionText}>Choose from library</Text>
+              </Pressable>
+
+              {hasPhoto ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+                  onPress={() => performPhotoAction("remove")}
+                >
+                  <Ionicons name="trash-outline" size={22} color={t.danger} />
+                  <Text style={[styles.sheetOptionText, { color: t.danger }]}>
+                    Remove photo
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
 
             <Pressable
               accessibilityRole="button"
@@ -930,7 +967,7 @@ function BodyContent({ data }: { data: BodyData }) {
                 ]}
               >
                 {busy ? (
-                  <ActivityIndicator color={C.white} />
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.dangerButtonText}>Remove</Text>
                 )}
@@ -943,171 +980,337 @@ function BodyContent({ data }: { data: BodyData }) {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { gap: spacing.lg, paddingBottom: spacing.xl },
-  section: { gap: 12 },
-  pressed: { opacity: 0.7 },
-  disabled: { opacity: 0.5 },
+function createStyles(t: SemanticColors) {
+  return StyleSheet.create({
+    screen: { gap: spacing.xl, paddingBottom: spacing.xl },
+    section: { gap: 10 },
+    pressed: { opacity: 0.6 },
+    disabled: { opacity: 0.5 },
 
-  // Section headers
-  sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  sectionHeaderText: { flex: 1 },
-  sectionTitle: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3 },
-  sectionSubtitle: { fontSize: 13, color: C.muted, marginTop: 2 },
+    // Section headers
+    sectionHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      minHeight: 32,
+    },
+    sectionTitle: {
+      color: t.text,
+      fontSize: 20,
+      fontWeight: "600",
+      letterSpacing: -0.2,
+    },
+    headerActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+    iconButton: {
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    textAction: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      minHeight: 36,
+      paddingHorizontal: 6,
+    },
+    textActionLabel: { color: t.primary, fontSize: 16, fontWeight: "600" },
 
-  // Shared card
-  card: {
-    backgroundColor: C.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 14,
-  },
+    // Shared text
+    caption: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
+    footnote: { color: t.textSecondary, fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
 
-  // Buttons
-  addButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    minHeight: 40,
-    paddingLeft: 10,
-    paddingRight: 14,
-    borderRadius: 12,
-    backgroundColor: C.primary,
-  },
-  addButtonText: { color: C.white, fontSize: 14, fontWeight: "600" },
-  iconButton: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-  },
-  textButton: { minHeight: 40, paddingHorizontal: 10, alignItems: "center", justifyContent: "center" },
-  textButtonText: { color: C.primary, fontSize: 14, fontWeight: "600" },
-  primaryButton: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: C.primary,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  primaryButtonText: { color: C.white, fontSize: 15, fontWeight: "600" },
-  secondaryButton: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: C.track,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  secondaryButtonText: { color: C.ink, fontSize: 15, fontWeight: "600" },
-  dangerButton: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: C.red,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dangerButtonText: { color: C.white, fontSize: 15, fontWeight: "600" },
-  squareButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: C.redTint,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+    // Card
+    card: {
+      backgroundColor: t.surface,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
 
-  // Weight list
-  row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 64 },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
-  rowInfo: { flex: 1, minWidth: 0 },
-  rowDate: { color: C.ink, fontSize: 15, fontWeight: "600" },
-  rowMeta: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 3 },
-  rowMetaText: { color: C.muted, fontSize: 13 },
-  rowWeight: { color: C.ink, fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  rowUnit: { color: C.muted, fontSize: 13, fontWeight: "500" },
-  rowDelete: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 10 },
-  rowDeleteSpacer: { width: 36 },
+    // Latest weight
+    latestCard: {
+      backgroundColor: t.surface,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      paddingHorizontal: 18,
+      paddingVertical: 17,
+      gap: 8,
+    },
+    latestTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    latestLabelWrap: { flexDirection: "row", alignItems: "center", gap: 9 },
+    latestIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      backgroundColor: t.primaryTint,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    latestLabel: { color: t.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 1 },
+    latestPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 20,
+      backgroundColor: t.primaryTint,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    latestDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: t.primary },
+    latestPillText: { color: t.primary, fontSize: 11, fontWeight: "600" },
+    latestBottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    changePill: {
+      borderRadius: 8,
+      backgroundColor: t.track,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+    },
+    changePillText: { color: t.text, fontSize: 12, fontWeight: "600" },
+    historyHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginTop: 4,
+      marginBottom: -2,
+    },
+    historyTitle: { color: t.text, fontSize: 16, fontWeight: "600" },
+    summaryRow: { flexDirection: "row", alignItems: "baseline", gap: 6, marginVertical: 2 },
+    summaryValue: {
+      color: t.text,
+      fontSize: 38,
+      lineHeight: 44,
+      fontWeight: "600",
+      letterSpacing: -0.5,
+      fontVariant: ["tabular-nums"],
+    },
+    summaryUnit: { color: t.textSecondary, fontSize: 17, fontWeight: "500" },
 
-  // Empty state
-  empty: { alignItems: "center", paddingVertical: 28, paddingHorizontal: 20 },
-  emptyTitle: { color: C.ink, fontSize: 16, fontWeight: "700" },
-  emptyText: { color: C.muted, fontSize: 14, lineHeight: 20, textAlign: "center", marginTop: 6, maxWidth: 280 },
-  emptyActions: { alignItems: "center", gap: 4, marginTop: 16 },
+    // Weight list
+    row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 66 },
+    rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
+    rowInfo: { flex: 1, minWidth: 0 },
+    rowDate: { color: t.text, fontSize: 16, fontWeight: "500" },
+    rowValue: { alignItems: "flex-end" },
+    rowWeight: { color: t.text, fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
+    rowUnit: { color: t.textSecondary, fontSize: 13, fontWeight: "400" },
+    rowDelete: {
+      width: 38,
+      height: 38,
+      borderRadius: 11,
+      backgroundColor: t.dangerTint,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    rowDeleteSpacer: { width: 32 },
 
-  // Photos
-  segment: { flexDirection: "row", backgroundColor: C.track, borderRadius: 12, padding: 3 },
-  segmentItem: {
-    flex: 1,
-    minHeight: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-    borderRadius: 10,
-  },
-  segmentItemActive: { backgroundColor: C.surface, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  segmentText: { color: C.muted, fontSize: 14, fontWeight: "500" },
-  segmentTextActive: { color: C.ink, fontWeight: "700" },
-  preview: {
-    marginTop: 12,
-    width: "100%",
-    aspectRatio: 1,
-    borderRadius: 12,
-    backgroundColor: C.track,
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  previewImage: { width: "100%", height: "100%", resizeMode: "cover" },
-  previewEmpty: { alignItems: "center", gap: 4, padding: 20 },
-  previewEmptyTitle: { color: C.ink, fontSize: 15, fontWeight: "600", marginTop: 6 },
-  previewEmptyText: { color: C.muted, fontSize: 13 },
-  previewBusy: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
-  photoActions: { flexDirection: "row", gap: 10, marginTop: 12 },
+    // Empty state
+    empty: { alignItems: "center", paddingVertical: 28, paddingHorizontal: 20 },
+    emptyTitle: { color: t.text, fontSize: 17, fontWeight: "600" },
+    emptyText: {
+      color: t.textSecondary,
+      fontSize: 14,
+      lineHeight: 20,
+      textAlign: "center",
+      marginTop: 6,
+      maxWidth: 280,
+    },
+    emptyActions: { alignItems: "center", gap: 6, marginTop: 18, alignSelf: "stretch" },
+    emptyPrimary: { alignSelf: "stretch", flex: 0 },
+    linkButton: { minHeight: 36, justifyContent: "center" },
+    linkButtonText: { color: t.primary, fontSize: 15, fontWeight: "500" },
 
-  // Feedback + toast
-  feedback: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 12, padding: 14, backgroundColor: C.primaryTint },
-  feedbackError: { backgroundColor: C.redTint },
-  feedbackText: { flex: 1, color: C.ink, fontSize: 14, lineHeight: 20 },
-  toastWrap: { position: "absolute", bottom: 22, left: 16, right: 16, alignItems: "center", zIndex: 20 },
-  toast: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, maxWidth: 360, backgroundColor: C.ink },
-  toastText: { fontSize: 14, fontWeight: "600", color: C.white },
+    // Buttons
+    primaryButton: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: 10,
+      backgroundColor: t.primary,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    primaryButtonText: { color: t.onPrimary, fontSize: 16, fontWeight: "600" },
+    secondaryButton: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: 10,
+      backgroundColor: t.track,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    secondaryButtonText: { color: t.text, fontSize: 16, fontWeight: "600" },
+    dangerButton: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: 10,
+      backgroundColor: t.danger,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    dangerButtonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "600" },
+    squareButton: {
+      width: 48,
+      height: 48,
+      borderRadius: 10,
+      backgroundColor: t.dangerTint,
+      alignItems: "center",
+      justifyContent: "center",
+    },
 
-  // Modals
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: C.backdrop },
-  dialogRoot: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  dialog: { width: "100%", maxWidth: 380, backgroundColor: C.surface, borderRadius: 20, padding: 22 },
-  dialogTitle: { color: C.ink, fontSize: 20, fontWeight: "700" },
-  dialogText: { color: C.muted, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 20 },
-  dialogButtons: { flexDirection: "row", gap: 10 },
-  dialogPrimary: { flex: 1 },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    backgroundColor: C.surface,
-    paddingHorizontal: 14,
-    marginBottom: 20,
-  },
-  input: { flex: 1, color: C.ink, fontSize: 22, fontWeight: "600", paddingVertical: 14 },
-  inputUnit: { color: C.muted, fontSize: 16, fontWeight: "500" },
+    // Photos
+    segment: {
+      flexDirection: "row",
+      backgroundColor: t.track,
+      borderRadius: 9,
+      padding: 2,
+    },
+    segmentItem: {
+      flex: 1,
+      minHeight: 36,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 5,
+      borderRadius: 7,
+    },
+    segmentItemActive: {
+      backgroundColor: t.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+    },
+    segmentText: { color: t.textSecondary, fontSize: 14, fontWeight: "500" },
+    segmentTextActive: { color: t.text, fontWeight: "600" },
+    preview: {
+      marginTop: 12,
+      width: "100%",
+      aspectRatio: 1,
+      borderRadius: 10,
+      backgroundColor: t.track,
+      overflow: "hidden",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    previewImage: { width: "100%", height: "100%", resizeMode: "cover" },
+    previewEmpty: { alignItems: "center", gap: 4, padding: 20 },
+    previewEmptyTitle: { color: t.text, fontSize: 15, fontWeight: "500", marginTop: 6 },
+    previewBusy: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: "rgba(0,0,0,0.35)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    photoActions: { flexDirection: "row", gap: 10, marginTop: 12 },
 
-  // Photo action sheet
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 28 },
-  sheetHandle: { height: 4, width: 40, borderRadius: 2, backgroundColor: "#D3D9D5", alignSelf: "center", marginBottom: 16 },
-  sheetTitle: { color: C.ink, fontSize: 18, fontWeight: "700", marginBottom: 6 },
-  sheetOption: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 14 },
-  sheetOptionText: { color: C.ink, fontSize: 16, fontWeight: "500" },
-  sheetCancel: { minHeight: 48, borderRadius: 12, backgroundColor: C.track, alignItems: "center", justifyContent: "center", marginTop: 10 },
-});
+    // Feedback + toast
+    feedback: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: t.primaryTint,
+    },
+    feedbackError: { backgroundColor: t.dangerTint },
+    feedbackText: { flex: 1, color: t.text, fontSize: 14, lineHeight: 20 },
+    toastWrap: {
+      position: "absolute",
+      bottom: 22,
+      left: 16,
+      right: 16,
+      alignItems: "center",
+      zIndex: 20,
+    },
+    toast: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      borderRadius: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      maxWidth: 360,
+      backgroundColor: t.text,
+    },
+    toastText: { fontSize: 14, fontWeight: "500", color: t.background },
+
+    // Dialogs
+    backdrop: { ...StyleSheet.absoluteFill, backgroundColor: SCRIM },
+    dialogRoot: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+    dialog: {
+      width: "100%",
+      maxWidth: 360,
+      backgroundColor: t.surface,
+      borderRadius: 14,
+      padding: 20,
+    },
+    dialogTitle: { color: t.text, fontSize: 18, fontWeight: "600" },
+    dialogText: {
+      color: t.textSecondary,
+      fontSize: 14,
+      lineHeight: 21,
+      marginTop: 6,
+      marginBottom: 18,
+    },
+    dialogButtons: { flexDirection: "row", gap: 10 },
+    inputRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      borderRadius: 10,
+      backgroundColor: t.track,
+      paddingHorizontal: 14,
+      marginBottom: 18,
+    },
+    input: {
+      flex: 1,
+      color: t.text,
+      fontSize: 22,
+      fontWeight: "600",
+      paddingVertical: 12,
+      fontVariant: ["tabular-nums"],
+    },
+    inputUnit: { color: t.textSecondary, fontSize: 16, fontWeight: "500" },
+
+    // Photo action sheet
+    sheetRoot: { flex: 1, justifyContent: "flex-end" },
+    sheet: {
+      backgroundColor: t.background,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+      paddingHorizontal: 16,
+      paddingTop: 18,
+      paddingBottom: 28,
+    },
+    sheetTitle: {
+      color: t.textSecondary,
+      fontSize: 13,
+      fontWeight: "500",
+      textAlign: "center",
+      marginBottom: 12,
+    },
+    sheetGroup: {
+      backgroundColor: t.surface,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      paddingHorizontal: 16,
+    },
+    sheetOption: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 14 },
+    sheetDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
+    sheetOptionText: { color: t.text, fontSize: 17 },
+    sheetCancel: {
+      minHeight: 52,
+      borderRadius: 12,
+      backgroundColor: t.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 10,
+    },
+  });
+}

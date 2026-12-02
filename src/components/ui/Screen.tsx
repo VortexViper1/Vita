@@ -1,3 +1,4 @@
+
 import React from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -17,8 +18,8 @@ interface ScreenProps {
 }
 
 /**
- * Shared screen scaffold: safe area, fixed header, scrolling content, and a
- * readable max width on tablets and web.
+ * Shared screen scaffold: safe area, fixed header, ambient glow,
+ * scrolling content, and a readable max width on tablets and web.
  */
 export function Screen({
   header,
@@ -54,7 +55,20 @@ export function Screen({
           ) : undefined
         }
       >
-        <View style={styles.column}>{children}</View>
+        <View style={styles.scrollCanvas}>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.topGlow,
+              {
+                backgroundColor: colors.primary,
+                shadowColor: colors.primary,
+              },
+            ]}
+          />
+
+          <View style={styles.column}>{children}</View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -74,7 +88,26 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   scrollContent: {
+    flexGrow: 1,
     paddingTop: spacing.xl,
-    paddingBottom: spacing.section,
+    paddingBottom: spacing.xxl,
+  },
+  scrollCanvas: {
+    flexGrow: 1,
+    position: "relative",
+    overflow: "hidden",
+  },
+  topGlow: {
+    position: "absolute",
+    width: 260,
+    height: 210,
+    top: -145,
+    right: -105,
+    borderRadius: 150,
+    opacity: 0.12,
+    shadowOpacity: 0.5,
+    shadowRadius: 90,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 0,
   },
 });

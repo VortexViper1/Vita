@@ -1,6 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
 import { useCallback, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -29,6 +32,7 @@ const SERIF = Platform.select({ ios: "Georgia", default: "serif" });
 const MINT = "#B7E6CB";
 const DEEP = "#183D32";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const AUTH_CALLBACK_URL = "healthtracker://auth/callback";
 
 function useBrand() {
   const { colors, resolvedMode } = useTheme();
@@ -41,7 +45,9 @@ function useBrand() {
     ink: dark ? "#F4F1E8" : "#10241D",
     soft: dark ? "#A9B5AE" : "#4C5E56",
     accent: dark ? MINT : DEEP,
-    line: dark ? "rgba(247,244,236,0.16)" : "rgba(24,61,50,0.18)",
+    line: dark
+      ? "rgba(247,244,236,0.16)"
+      : "rgba(24,61,50,0.18)",
   };
 }
 
@@ -57,6 +63,7 @@ export default function LoginScreen() {
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | undefined>();
 
   const emailRef = useRef<TextInput>(null);
@@ -73,11 +80,18 @@ export default function LoginScreen() {
   const passwordError =
     passwordTouched && !password ? "Enter your password." : undefined;
 
-  const handleBack = useCallback(() => go("/(auth)/welcome"), [go]);
-  const handleRegister = useCallback(() => go("/(auth)/register"), [go]);
+  const handleBack = useCallback(
+    () => go("/(auth)/welcome"),
+    [go],
+  );
+
+  const handleRegister = useCallback(
+    () => go("/(auth)/register"),
+    [go],
+  );
 
   const handleSubmit = useCallback(async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isGoogleSubmitting) return;
 
     setEmailTouched(true);
     setPasswordTouched(true);
@@ -87,6 +101,7 @@ export default function LoginScreen() {
       emailRef.current?.focus();
       return;
     }
+
     if (!password) {
       passwordRef.current?.focus();
       return;
@@ -112,20 +127,126 @@ export default function LoginScreen() {
         return;
       }
 
-      // Show Vita's transition splash, then open the dashboard.
       go("/(tabs)");
     } catch {
       setFormError("Unable to sign in right now. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
-  }, [email, go, isSubmitting, password]);
+  }, [email, go, isGoogleSubmitting, isSubmitting, password]);
+
+  const handleGoogleSignIn = useCallback(async () => {
+    if (isSubmitting || isGoogleSubmitting) return;
+
+    Keyboard.dismiss();
+    setFormError(undefined);
+    setIsGoogleSubmitting(true);
+
+    try {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: AUTH_CALLBACK_URL,
+          skipBrowserRedirect: true,
+        },
+      });
+
+      if (error) throw error;
+      if (!data.url) {
+        throw new Error("Could not start Google sign-in. Please try again.");
+      }
+
+      const result = await WebBrowser.openAuthSessionAsync(
+        data.url,
+        AUTH_CALLBACK_URL,
+      );
+
+      if (result.type === "cancel" || result.type === "dismiss") {
+        return;
+      }
+
+      if (result.type !== "success" || !result.url) {
+        throw new Error("Google sign-in did not complete. Please try again.");
+      }
+
+      const callbackUrl = result.url;
+      const parsed = Linking.parse(callbackUrl);
+      const query = parsed.queryParams ?? {};
+
+      const getValue = (value: unknown): string | undefined => {
+        if (typeof value === "string") return value;
+        if (
+          Array.isArray(value) &&
+          typeof value[0] === "string"
+        ) {
+          return value[0];
+        }
+        return undefined;
+      };
+
+      const params = new URLSearchParams(
+        callbackUrl.split("#")[1] ?? "",
+      );
+
+      const authError =
+        getValue(query.error_description) ??
+        getValue(query.error) ??
+        params.get("error_description") ??
+        params.get("error");
+
+      if (authError) {
+        throw new Error(authError);
+      }
+
+      const code = getValue(query.code);
+
+      if (code) {
+        const { error: exchangeError } =
+          await supabase.auth.exchangeCodeForSession(code);
+
+        if (exchangeError) throw exchangeError;
+      } else {
+        const accessToken = params.get("access_token");
+        const refreshToken = params.get("refresh_token");
+
+        if (!accessToken || !refreshToken) {
+          throw new Error(
+            "Google returned an incomplete sign-in response. Please try again.",
+          );
+        }
+
+        const { error: sessionError } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+
+        if (sessionError) throw sessionError;
+      }
+
+      const { data: sessionData } =
+        await supabase.auth.getSession();
+
+      if (!sessionData.session) {
+        throw new Error(
+          "Sign-in completed without a saved session. Please try again.",
+        );
+      }
+
+      go("/(tabs)");
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign in with Google. Please try again.",
+      );
+    } finally {
+      setIsGoogleSubmitting(false);
+    }
+  }, [go, isGoogleSubmitting, isSubmitting]);
 
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: b.bg }]}
-      // "padding" on both platforms: Android is edge-to-edge on current Expo
-      // SDKs, so the OS no longer resizes the window for the keyboard.
       behavior="padding"
     >
       <View
@@ -141,7 +262,6 @@ export default function LoginScreen() {
           styles.scrollContent,
           {
             paddingTop: insets.top + spacing.md,
-            // The keyboard already covers the bottom inset while open.
             paddingBottom: keyboardVisible
               ? spacing.xl
               : insets.bottom + spacing.xl,
@@ -151,7 +271,10 @@ export default function LoginScreen() {
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View entering={FadeIn.duration(500)} style={styles.topBar}>
+        <Animated.View
+          entering={FadeIn.duration(500)}
+          style={styles.topBar}
+        >
           <Pressable
             onPress={handleBack}
             accessibilityRole="button"
@@ -167,7 +290,10 @@ export default function LoginScreen() {
           <View style={styles.backSpacer} />
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.duration(650)} style={styles.hero}>
+        <Animated.View
+          entering={FadeInDown.duration(650)}
+          style={styles.hero}
+        >
           <View pointerEvents="none" style={styles.ringCorner}>
             <RotatingVitaRing size={116} />
           </View>
@@ -178,7 +304,9 @@ export default function LoginScreen() {
             style={[styles.title, { color: b.ink }]}
           >
             Good to{"\n"}
-            <Text style={[styles.accent, { color: b.accent }]}>see you.</Text>
+            <Text style={[styles.accent, { color: b.accent }]}>
+              see you.
+            </Text>
           </Text>
 
           <Text style={[styles.subtitle, { color: b.soft }]}>
@@ -234,7 +362,8 @@ export default function LoginScreen() {
               accessibilityLabel: passwordVisible
                 ? "Hide password"
                 : "Show password",
-              onPress: () => setPasswordVisible((previous) => !previous),
+              onPress: () =>
+                setPasswordVisible((previous) => !previous),
             }}
           />
 
@@ -253,6 +382,40 @@ export default function LoginScreen() {
             onPress={handleSubmit}
             loading={isSubmitting}
           />
+
+          <View style={styles.separator}>
+            <View style={[styles.separatorLine, { backgroundColor: b.line }]} />
+            <Text style={[styles.separatorText, { color: b.soft }]}>
+              OR
+            </Text>
+            <View style={[styles.separatorLine, { backgroundColor: b.line }]} />
+          </View>
+
+          <Pressable
+            onPress={handleGoogleSignIn}
+            disabled={isSubmitting || isGoogleSubmitting}
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Google"
+            style={[
+              styles.googleButton,
+              {
+                borderColor: b.line,
+                opacity: isGoogleSubmitting ? 0.65 : 1,
+              },
+            ]}
+          >
+            {isGoogleSubmitting ? (
+              <ActivityIndicator color={b.ink} />
+            ) : (
+              <Ionicons name="logo-google" size={19} color={b.ink} />
+            )}
+
+            <Text style={[styles.googleButtonText, { color: b.ink }]}>
+              {isGoogleSubmitting
+                ? "Connecting to Google…"
+                : "Continue with Google"}
+            </Text>
+          </Pressable>
 
           <View style={styles.note}>
             <Ionicons
@@ -334,10 +497,40 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     maxWidth: 300,
   },
-  form: { gap: spacing.lg },
+  form: {
+    gap: spacing.lg,
+  },
   message: {
     fontSize: 13,
     lineHeight: 19,
+  },
+  separator: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  separatorLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  separatorText: {
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 1.5,
+  },
+  googleButton: {
+    minHeight: 54,
+    borderWidth: 1,
+    borderRadius: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: spacing.lg,
+  },
+  googleButtonText: {
+    fontSize: 15,
+    fontWeight: "600",
   },
   note: {
     flexDirection: "row",
@@ -345,7 +538,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
   },
-  noteText: { fontSize: 12 },
+  noteText: {
+    fontSize: 12,
+  },
   footer: {
     alignItems: "center",
     marginTop: spacing.xxl,

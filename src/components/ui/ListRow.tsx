@@ -1,5 +1,10 @@
+
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../theme/ThemeProvider";
@@ -24,15 +29,15 @@ interface ListRowProps {
    * announced as a radio button and shows a checkmark when selected.
    */
   selected?: boolean;
-  /** Blocks presses without changing how the row looks. */
+  /** Blocks presses without changing the row's layout. */
   disabled?: boolean;
   /** Omits the divider under the final row of a group. */
   last?: boolean;
 }
 
 /**
- * A hairline-separated row. Groups of rows replace the "box full of
- * boxes" pattern: structure comes from alignment and dividers.
+ * A refined, accessible list row for settings, selections and navigation.
+ * Uses spacing and dividers rather than nested card surfaces.
  */
 export function ListRow({
   label,
@@ -48,6 +53,7 @@ export function ListRow({
 
   const isOption = selected !== undefined;
   const isPressable = onPress !== undefined;
+  const isDisabled = disabled && isPressable;
 
   const leading = icon ? (
     <View
@@ -68,27 +74,35 @@ export function ListRow({
   if (isOption && selected) {
     trailing = (
       <View
-        style={styles.trailing}
+        style={styles.trailingIcon}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Ionicons name="checkmark" size={ICON_SIZE} color={colors.primary} />
+        <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
       </View>
     );
   } else if (value) {
     trailing = (
-      <Text tone="muted" style={styles.trailing}>
+      <Text
+        variant="bodySmall"
+        tone="muted"
+        style={styles.value}
+      >
         {value}
       </Text>
     );
   } else if (isPressable && !isOption) {
     trailing = (
       <View
-        style={styles.trailing}
+        style={styles.trailingIcon}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        <Ionicons
+          name="chevron-forward"
+          size={18}
+          color={colors.textMuted}
+        />
       </View>
     );
   }
@@ -101,12 +115,17 @@ export function ListRow({
         <Text
           variant="bodyMedium"
           tone={isOption && !selected ? "secondary" : "primary"}
+          style={styles.label}
         >
           {label}
         </Text>
 
         {description ? (
-          <Text variant="bodySmall" tone="secondary" style={styles.description}>
+          <Text
+            variant="bodySmall"
+            tone="secondary"
+            style={styles.description}
+          >
             {description}
           </Text>
         ) : null}
@@ -116,19 +135,26 @@ export function ListRow({
     </>
   );
 
-  const divider = {
-    borderBottomColor: colors.border,
-    borderBottomWidth: last ? 0 : borderWidth.hairline,
-  };
+  const rowStyle = [
+    styles.row,
+    {
+      borderBottomColor: colors.border,
+      borderBottomWidth: last ? 0 : borderWidth.hairline,
+    },
+  ];
+
+  const accessibilityLabel = [label, description, value]
+    .filter(Boolean)
+    .join(", ");
 
   if (!isPressable) {
     return (
       <View
         accessible
-        accessibilityLabel={[label, description, value]
-          .filter(Boolean)
-          .join(", ")}
-        style={[styles.row, divider]}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={isOption ? { checked: selected } : undefined}
+        accessibilityRole={isOption ? "radio" : undefined}
+        style={rowStyle}
       >
         {content}
       </View>
@@ -138,15 +164,20 @@ export function ListRow({
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={isDisabled}
       accessibilityRole={isOption ? "radio" : "button"}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={
-        isOption ? { checked: selected, disabled } : { disabled }
+        isOption
+          ? { checked: selected, disabled: isDisabled }
+          : { disabled: isDisabled }
       }
       style={({ pressed }) => [
-        styles.row,
-        divider,
-        pressed && { backgroundColor: colors.surfaceAlt },
+        ...rowStyle,
+        pressed && !isDisabled
+          ? { backgroundColor: colors.surfaceAlt }
+          : null,
+        isDisabled ? styles.disabled : null,
       ]}
     >
       {content}
@@ -165,14 +196,32 @@ const styles = StyleSheet.create({
     width: 28,
     marginRight: spacing.md,
     alignItems: "flex-start",
+    justifyContent: "center",
   },
   copy: {
     flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
+  },
+  label: {
+    flexShrink: 1,
   },
   description: {
-    marginTop: 2,
+    marginTop: 3,
+    flexShrink: 1,
   },
-  trailing: {
+  value: {
     marginLeft: spacing.md,
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  trailingIcon: {
+    minWidth: 24,
+    marginLeft: spacing.md,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  disabled: {
+    opacity: 0.45,
   },
 });

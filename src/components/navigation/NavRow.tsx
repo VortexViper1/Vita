@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Href } from "expo-router";
 
 import { useTheme } from "../../theme/ThemeProvider";
-import { radius, spacing } from "../../theme/spacing";
+import { borderWidth, radius, spacing } from "../../theme/spacing";
 import { Text } from "../ui/Text";
 import type { NavItem } from "./navItems";
 
@@ -22,6 +22,7 @@ export function NavRow({ item, active, onPress }: NavRowProps) {
     <Pressable
       onPress={() => onPress(item.route)}
       accessibilityRole="button"
+      accessibilityLabel={item.label}
       accessibilityState={{ selected: active }}
       style={({ pressed }) => [
         styles.row,
@@ -29,20 +30,24 @@ export function NavRow({ item, active, onPress }: NavRowProps) {
           backgroundColor: pressed
             ? colors.surfaceMuted
             : active
-              ? colors.surfaceAlt
+              ? colors.glassGradientStart
               : "transparent",
+          borderColor: active ? colors.glassBorder : "transparent",
         },
       ]}
     >
       <View
-        style={styles.icon}
+        style={[
+          styles.icon,
+          { backgroundColor: active ? colors.primary : "transparent" },
+        ]}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
         <Ionicons
           name={item.icon}
-          size={20}
-          color={active ? colors.primary : colors.textSecondary}
+          size={18}
+          color={active ? colors.background : colors.textSecondary}
         />
       </View>
 
@@ -63,12 +68,16 @@ const styles = StyleSheet.create({
     minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: borderWidth.thin,
   },
   icon: {
-    width: 28,
-    marginRight: spacing.sm,
-    alignItems: "flex-start",
+    width: 32,
+    height: 32,
+    marginRight: spacing.md,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

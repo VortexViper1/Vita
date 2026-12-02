@@ -11,6 +11,21 @@ export interface TrendPoint {
   value: number;
 }
 
+export type ActiveEnergySource = "measured" | "estimated" | "unavailable";
+
+export interface ActivityData {
+  steps: number;
+  stepGoal: number;
+  distanceKm?: number;
+  activeKcal?: number;
+  /** Whether active energy came from the health provider or an estimate. */
+  activeKcalSource?: ActiveEnergySource;
+  /** Steps per day, oldest first, ending with today. */
+  week?: TrendPoint[];
+  /** Omitted when workouts are not supplied; [] means no workouts today. */
+  workouts?: Workout[];
+}
+
 export interface DailyScore {
   /** Score from 0 to 100. */
   value: number;
@@ -26,17 +41,6 @@ export interface Workout {
   startedAt: string;
   durationMin: number;
   activeKcal?: number;
-}
-
-export interface ActivityData {
-  steps: number;
-  stepGoal: number;
-  distanceKm?: number;
-  activeKcal?: number;
-  /** Steps per day, oldest first, ending with today. */
-  week?: TrendPoint[];
-  /** Omitted when workouts are not supplied; [] means no workouts today. */
-  workouts?: Workout[];
 }
 
 export interface Meal {

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1045532275905",
+    "project_id": "vita-a9e08",
+    "storage_bucket": "vita-a9e08.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1045532275905:android:7e1729ff0b63942d519040",
+        "android_client_info": {
+          "package_name": "com.anonymous.healthtracker"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBr7DNbShQqt0YOqoOzNuUAosXBZYiVZK0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

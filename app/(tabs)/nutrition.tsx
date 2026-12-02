@@ -72,7 +72,7 @@ const LOG_COLUMNS =
 
 const MEALS: MealType[] = ["Breakfast", "Lunch", "Dinner", "Snack"];
 
-const CALORIE_GOAL = 2100;
+const DEFAULT_CALORIE_GOAL = 2100;
 const PROTEIN_GOAL = 110;
 const CARBS_GOAL = 250;
 const FAT_GOAL = 70;
@@ -221,6 +221,10 @@ export default function NutritionScreen() {
   const [quantity, setQuantity] = useState("100");
   const [meal, setMeal] = useState<MealType>(defaultMeal());
   const [saving, setSaving] = useState(false);
+  const [calorieGoal, setCalorieGoal] = useState(DEFAULT_CALORIE_GOAL);
+  const [goalInput, setGoalInput] = useState(String(DEFAULT_CALORIE_GOAL));
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [savingGoal, setSavingGoal] = useState(false);
   const searchSeq = useRef(0);
   const refreshId = useRef(0);
   const mounted = useRef(true);
@@ -274,8 +278,13 @@ export default function NutritionScreen() {
           if (sessionError) throw sessionError;
           const user = data.session?.user ?? null;
           if (!user) return null;
+          const savedCalorieGoal = Number(user.user_metadata?.calorie_goal);
+          const personalCalorieGoal =
+            Number.isFinite(savedCalorieGoal) && savedCalorieGoal >= 500 && savedCalorieGoal <= 10000
+              ? Math.round(savedCalorieGoal)
+              : DEFAULT_CALORIE_GOAL;
           const [todayLogs, recentFoods] = await Promise.all([fetchToday(user.id), fetchRecents(user.id)]);
-          return { uid: user.id, todayLogs, recentFoods };
+          return { uid: user.id, todayLogs, recentFoods, personalCalorieGoal };
         })(),
         LOAD_TIMEOUT_MS,
         "Loading took too long. Pull down to try again.",
@@ -290,6 +299,8 @@ export default function NutritionScreen() {
       setUserId(result.uid);
       setLogs(result.todayLogs);
       setRecents(result.recentFoods);
+      setCalorieGoal(result.personalCalorieGoal);
+      setGoalInput(String(result.personalCalorieGoal));
     } catch (e) {
       if (!mounted.current || id !== refreshId.current) return;
       setError(e instanceof Error ? e.message : "Couldn't load your nutrition data.");
@@ -448,7 +459,41 @@ export default function NutritionScreen() {
 
   const confirmRemove = (row: FoodLog) => setPendingDelete(row);
 
-  const left = CALORIE_GOAL - totals.calories;
+  const saveCalorieGoal = async () => {
+    const value = Number(goalInput);
+
+    if (!Number.isFinite(value) || value < 500 || value > 10000) {
+      setError("Enter a calorie goal between 500 and 10,000.");
+      return;
+    }
+
+    if (!userId) {
+      setError("Please sign in before changing your calorie goal.");
+      return;
+    }
+
+    setSavingGoal(true);
+    setError(null);
+
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({
+        data: { calorie_goal: Math.round(value) },
+      });
+
+      if (updateError) throw updateError;
+
+      setCalorieGoal(Math.round(value));
+      setGoalInput(String(Math.round(value)));
+      setGoalModalOpen(false);
+      setNotice("Daily calorie goal updated.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't update your calorie goal.");
+    } finally {
+      setSavingGoal(false);
+    }
+  };
+
+  const left = calorieGoal - totals.calories;
   const today = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
   const portions = selectedFood
@@ -475,9 +520,31 @@ export default function NutritionScreen() {
         {today}
       </Text>
 
+      <Pressable
+        onPress={() => {
+          setGoalInput(String(calorieGoal));
+          setError(null);
+          setGoalModalOpen(true);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit daily calorie goal, currently ${fmt(calorieGoal)} calories`}
+        style={{
+          alignSelf: "flex-end",
+          paddingVertical: 8,
+          paddingHorizontal: 12,
+          borderRadius: 20,
+          backgroundColor: colors.surfaceAlt,
+          marginTop: spacing.sm,
+        }}
+      >
+        <Text variant="bodySmall" style={{ color: colors.primary }}>
+          Edit daily goal · {fmt(calorieGoal)} kcal
+        </Text>
+      </Pressable>
+
       <Animated.View entering={FadeInDown.duration(550)} style={styles.hero}>
         <View style={styles.ringBox}>
-          <Ring size={176} stroke={16} progress={ratio(totals.calories, CALORIE_GOAL)} color={left >= 0 ? colors.amber : colors.red} track={colors.surfaceMuted} />
+          <Ring size={176} stroke={16} progress={ratio(totals.calories, calorieGoal)} color={left >= 0 ? colors.amber : colors.red} track={colors.surfaceMuted} />
           <View style={styles.ringCenter} pointerEvents="none">
             <Text variant="metric" style={{ color: left >= 0 ? colors.text : colors.red }}>
               {fmt(Math.abs(left))}
@@ -509,7 +576,7 @@ export default function NutritionScreen() {
             </View>
           ))}
           <Text variant="caption" tone="muted">
-            Eaten {fmt(totals.calories)} of {fmt(CALORIE_GOAL)} kcal · Fiber {fmt(totals.fiber, 1)} g
+            Eaten {fmt(totals.calories)} of {fmt(calorieGoal)} kcal · Fiber {fmt(totals.fiber, 1)} g
           </Text>
         </View>
       </Animated.View>
@@ -607,6 +674,72 @@ export default function NutritionScreen() {
           Press and hold an entry to remove it.
         </Text>
       ) : null}
+
+      <Modal
+        visible={goalModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !savingGoal && setGoalModalOpen(false)}
+        statusBarTranslucent
+      >
+        <View style={styles.deleteOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => !savingGoal && setGoalModalOpen(false)}
+            accessibilityLabel="Close calorie goal editor"
+          />
+          <View style={[styles.deleteDialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+            <Text variant="heading2">Daily calorie goal</Text>
+            <Text variant="bodySmall" tone="secondary" style={styles.deleteDialogMessage}>
+              Set the calorie target you want to follow each day.
+            </Text>
+            <TextInput
+              value={goalInput}
+              onChangeText={setGoalInput}
+              keyboardType="number-pad"
+              placeholder="Enter calories"
+              placeholderTextColor={colors.textMuted}
+              editable={!savingGoal}
+              selectTextOnFocus
+              accessibilityLabel="Daily calorie goal in kilocalories"
+              style={{
+                width: "100%",
+                color: colors.text,
+                fontSize: 28,
+                padding: 12,
+                borderRadius: 12,
+                backgroundColor: colors.surfaceAlt,
+              }}
+            />
+            {error ? (
+              <Text variant="bodySmall" accessibilityRole="alert" style={{ color: colors.red }}>
+                {error}
+              </Text>
+            ) : null}
+            <View style={styles.deleteDialogActions}>
+              <Pressable
+                onPress={() => setGoalModalOpen(false)}
+                disabled={savingGoal}
+                style={[styles.deleteDialogButton, { backgroundColor: colors.surfaceAlt }]}
+              >
+                <Text variant="bodyMedium" style={{ color: colors.text, fontWeight: "700" }}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void saveCalorieGoal()}
+                disabled={savingGoal}
+                style={[styles.deleteDialogButton, { backgroundColor: colors.primary, opacity: savingGoal ? 0.7 : 1 }]}
+              >
+                {savingGoal ? <ActivityIndicator color={colors.white} /> : null}
+                <Text variant="bodyMedium" style={{ color: colors.white, fontWeight: "800" }}>
+                  {savingGoal ? "Saving…" : "Save goal"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={pendingDelete !== null} transparent animationType="fade" onRequestClose={() => !deleting && setPendingDelete(null)} statusBarTranslucent>
         <View style={styles.deleteOverlay}>

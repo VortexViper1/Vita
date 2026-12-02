@@ -1,5 +1,11 @@
+
 import React from "react";
-import { Pressable, StyleSheet, View, ViewProps } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  ViewProps,
+} from "react-native";
 
 import { spacing } from "../../theme/spacing";
 import { Text } from "./Text";
@@ -30,8 +36,12 @@ export function Section({
 }: SectionProps) {
   return (
     <View {...props} style={[styles.section, style]}>
-      <View style={[styles.header, action ? styles.headerWithAction : null]}>
-        <Text variant="heading3" accessibilityRole="header" style={styles.title}>
+      <View style={styles.header}>
+        <Text
+          variant="heading3"
+          accessibilityRole="header"
+          style={styles.title}
+        >
           {title}
         </Text>
 
@@ -40,7 +50,11 @@ export function Section({
             onPress={action.onPress}
             accessibilityRole="button"
             accessibilityLabel={`${action.label}, ${title}`}
-            style={styles.action}
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.action,
+              pressed && styles.actionPressed,
+            ]}
           >
             <Text variant="bodySmall" tone="accent" style={styles.actionText}>
               {action.label}
@@ -65,23 +79,27 @@ const styles = StyleSheet.create({
     marginTop: spacing.section,
   },
   header: {
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-  },
-  headerWithAction: {
-    minHeight: 44,
+    columnGap: spacing.sm,
   },
   title: {
     flex: 1,
   },
   action: {
     minHeight: 44,
+    minWidth: 44,
     justifyContent: "center",
-    paddingLeft: spacing.md,
+    alignItems: "flex-end",
+    paddingLeft: spacing.sm,
+  },
+  actionPressed: {
+    opacity: 0.55,
   },
   actionText: {
-    fontWeight: "500",
+    fontWeight: "600",
   },
   description: {
     marginTop: spacing.xs,

@@ -161,7 +161,7 @@ async function categorySamples(type: any, from: Date, to = new Date(), limit = 1
 
 async function getActivity(): Promise<ActivityData> {
   const today = startOfToday();
-  const [steps, distanceMeters, activeKcal, workoutRows] = await Promise.all([
+  const [steps, distanceMeters, measuredKcal, workoutRows, body] = await Promise.all([
     statisticSum(HealthKit.QuantityType.stepCount, HealthKit.Unit.count, today),
     statisticSum(HealthKit.QuantityType.distanceWalkingRunning, HealthKit.Unit.meter, today),
     statisticSum(HealthKit.QuantityType.activeEnergyBurned, HealthKit.Unit.kilocalorie, today),
@@ -174,7 +174,18 @@ async function getActivity(): Promise<ActivityData> {
         return [];
       }
     })(),
+    getBody(),
   ]);
+
+  const stepsCount = Math.round(steps);
+  const distanceKm = distanceMeters / 1000;
+  const hasMeasuredCalories = measuredKcal > 0;
+  const estimatedKcal = estimateWalkingCalories(
+    body.weightKg,
+    distanceKm,
+    stepsCount,
+  );
+  const activeKcal = hasMeasuredCalories ? Math.round(measuredKcal) : estimatedKcal;
 
   const workouts = (Array.isArray(workoutRows) ? workoutRows : []).map((record: any, index: number) => {
     const start = record.startDate ?? record.startDateTime ?? record.start;
@@ -205,10 +216,15 @@ async function getActivity(): Promise<ActivityData> {
   }));
 
   return {
-    steps: Math.round(steps),
+    steps: stepsCount,
     stepGoal: GOALS.steps,
-    distanceKm: distanceMeters / 1000,
+    distanceKm,
     activeKcal,
+    activeKcalSource: hasMeasuredCalories
+      ? "measured"
+      : estimatedKcal !== undefined
+        ? "estimated"
+        : "unavailable",
     week,
     workouts,
   };
@@ -489,3 +505,23 @@ export const healthDataSource: HealthDataSource = {
   getSleep,
   getBody,
 };
+function estimateWalkingCalories(
+  weightKg: number | undefined,
+  distanceKm: number,
+  steps: number,
+): number | undefined {
+  if (!weightKg || weightKg <= 0 || steps <= 0) {
+    return undefined;
+  }
+
+  // Use measured walking distance where available.
+  // Otherwise approximate distance using a 0.75 m stride.
+  const estimatedDistance =
+    distanceKm > 0
+      ? distanceKm
+      : (steps * 0.75) / 1000;
+
+  if (estimatedDistance <= 0) return undefined;
+
+  return Math.round(0.5 * weightKg * estimatedDistance);
+}

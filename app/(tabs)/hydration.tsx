@@ -161,7 +161,10 @@ export default function HydrationScreen() {
       setShowAddModal(false);
       setAmount("250");
       setNote("");
-      await loadLogs();
+      await Promise.all([
+        loadLogs(),
+        hydration.status === "ready" ? hydration.refresh() : Promise.resolve(),
+      ]);
       showToast(`${volumeText(amountMl)} added to your water log`);
     } catch (error) {
       console.error("Unable to save water entry:", error);
@@ -169,7 +172,7 @@ export default function HydrationScreen() {
     } finally {
       setSaving(false);
     }
-  }, [amount, note, loadLogs, showToast]);
+  }, [amount, note, loadLogs, showToast, hydration]);
 
   const confirmDelete = useCallback(async () => {
     if (!pendingDelete || deletingId) return;
@@ -183,6 +186,10 @@ export default function HydrationScreen() {
       if (error) throw error;
       setLogs((current) => current.filter((entry) => entry.id !== pendingDelete.id));
       setPendingDelete(null);
+      await Promise.all([
+        loadLogs(),
+        hydration.status === "ready" ? hydration.refresh() : Promise.resolve(),
+      ]);
       showToast("Water entry deleted");
     } catch (error) {
       console.error("Unable to delete water entry:", error);
@@ -191,7 +198,7 @@ export default function HydrationScreen() {
     } finally {
       setDeletingId(null);
     }
-  }, [pendingDelete, deletingId, showToast]);
+  }, [pendingDelete, deletingId, showToast, loadLogs, hydration]);
 
   return (
     <TabScreen title="Hydration" subtitle="DAILY" {...refreshProps(hydration)}>
@@ -200,7 +207,7 @@ export default function HydrationScreen() {
           resource={hydration}
           unavailable={<UnavailableState description="Health data is not available right now. Your manual water log below will still work." />}
         >
-          {(data) => <HydrationSummary data={data} manualTodayMl={manualTodayMl} logs={logs} brand={brand} />}
+          {(data) => <HydrationSummary data={data} manualTodayMl={manualTodayMl} brand={brand} />}
         </AsyncView>
 
         <Section title="Log water" description="Quick add or enter the amount you drank.">
@@ -229,7 +236,7 @@ export default function HydrationScreen() {
             </View>
           ) : (
             <View style={[styles.logList, { borderTopColor: brand.line }]}>
-              {todayLogs.map((entry) => (
+              {todayLogs.map((entry: ManualWaterLog) => (
                 <View key={entry.id} style={[styles.logRow, { borderBottomColor: brand.line }]}>
                   <View style={[styles.waterDot, { backgroundColor: brand.dark ? "rgba(183,230,203,0.14)" : "rgba(24,61,50,0.08)" }]}><Text style={{ color: brand.accent, fontSize: 17 }}>↗</Text></View>
                   <View style={styles.logInfo}>
@@ -323,44 +330,110 @@ export default function HydrationScreen() {
   );
 }
 
-function HydrationSummary({ data, manualTodayMl, logs, brand }: { data: HydrationData; manualTodayMl: number; logs: ManualWaterLog[]; brand: ReturnType<typeof useBrand> }) {
-  const manualByDate = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const log of logs) totals.set(log.log_date, (totals.get(log.log_date) ?? 0) + log.amount_ml);
-    return totals;
-  }, [logs]);
+function HydrationSummary({
+  data,
+  manualTodayMl,
+  brand,
+}: {
+  data: HydrationData;
+  manualTodayMl: number;
+  brand: ReturnType<typeof useBrand>;
+}) {
+  // getHydration() already combines HealthKit / Health Connect with Supabase
+  // manual logs. Using logs again here double-counted manual water entries.
+  const totalToday = Math.max(0, data.intakeMl ?? 0);
+  const target = data.targetMl > 0 ? data.targetMl : 2500;
+  const progress = progressOf(totalToday, target);
+  const remainingMl = Math.max(0, target - totalToday);
+  const remaining = formatVolume(remainingMl);
+  const completed = totalToday >= target;
 
-  const syncedMl = data.intakeMl ?? 0;
-  const totalToday = syncedMl + manualTodayMl;
-  const target = data.targetMl || 2500;
-  const remaining = formatVolume(Math.max(0, target - totalToday));
-
-  const week = (data.week ?? []).map((point, index, all) => {
-    const date = new Date();
-    date.setHours(12, 0, 0, 0);
-    date.setDate(date.getDate() - (all.length - 1 - index));
-    const key = localDateString(date);
-    return {
-      ...point,
-      date: key,
-      value: point.value + (manualByDate.get(key) ?? 0),
-    };
-  });
+  // The source already merges manual entries into each daily point.
+  const week = data.week ?? [];
 
   return (
     <>
-      <RingHero rings={[{ label: "Water today", value: `${volumeText(totalToday)} of ${volumeText(target)}`, color: brand.accent, progress: progressOf(totalToday, target) }]} />
-      <View style={styles.metricsRow}>
-        <View style={styles.metricCell}><Metric tile square size="small" label="Remaining" accent={brand.accent} value={remaining.value} unit={remaining.unit} /></View>
-        <View style={styles.metricCell}><Metric tile square size="small" label="Manual today" accent={brand.gold} value={formatVolume(manualTodayMl).value} unit={formatVolume(manualTodayMl).unit} /></View>
+      <View style={styles.heroWrap}>
+        <RingHero
+          rings={[
+            {
+              label: "Water today",
+              value: `${volumeText(totalToday)} of ${volumeText(target)}`,
+              color: brand.accent,
+              progress,
+            },
+          ]}
+        />
+        <View
+          style={[
+            styles.goalStatus,
+            {
+              backgroundColor: completed
+                ? brand.dark
+                  ? "rgba(183,230,203,0.14)"
+                  : "rgba(24,61,50,0.08)"
+                : brand.dark
+                  ? "rgba(217,130,43,0.12)"
+                  : "rgba(217,130,43,0.09)",
+              borderColor: completed ? brand.accent : brand.gold,
+            },
+          ]}
+        >
+          <Ionicons
+            name={completed ? "checkmark-circle" : "water-outline"}
+            size={16}
+            color={completed ? brand.accent : brand.gold}
+          />
+          <Text style={[styles.goalStatusText, { color: brand.ink }]}>
+            {completed
+              ? "Daily hydration goal reached"
+              : `${Math.round(progress * 100)}% of your daily goal`}
+          </Text>
+        </View>
       </View>
+
+      <View style={styles.metricsRow}>
+        <View style={styles.metricCell}>
+          <Metric
+            tile
+            square
+            size="small"
+            label="Remaining"
+            accent={brand.accent}
+            value={remaining.value}
+            unit={remaining.unit}
+          />
+        </View>
+        <View style={styles.metricCell}>
+          <Metric
+            tile
+            square
+            size="small"
+            label="Logged manually"
+            accent={brand.gold}
+            value={formatVolume(manualTodayMl).value}
+            unit={formatVolume(manualTodayMl).unit}
+          />
+        </View>
+      </View>
+
       <Text style={[styles.sourceLine, { color: brand.soft }]}>
-        {volumeText(syncedMl)} synced from your connected health source{manualTodayMl > 0 ? ` · ${volumeText(manualTodayMl)} logged here` : ""}
+        Daily total includes connected health data
+        {manualTodayMl > 0
+          ? ` and ${volumeText(manualTodayMl)} logged manually`
+          : " and any manual entries"}
       </Text>
+
       {week.length > 0 ? (
         <Section title="Last 7 days" description={`Daily intake · target ${volumeText(target)}`}>
           <Card>
-            <BarChart title="Water intake" data={week} goal={target} color={brand.accent} formatValue={volumeText} />
+            <BarChart
+              title="Water intake"
+              data={week}
+              goal={target}
+              color={brand.accent}
+              formatValue={volumeText}
+            />
           </Card>
         </Section>
       ) : null}
@@ -369,16 +442,19 @@ function HydrationSummary({ data, manualTodayMl, logs, brand }: { data: Hydratio
 }
 
 const styles = StyleSheet.create({
-  page: { gap: 4 },
+  page: { gap: 10, paddingBottom: 18 },
+  heroWrap: { gap: 10, marginBottom: 2 },
+  goalStatus: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 7, borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 8 },
+  goalStatusText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.1 },
   metricsRow: { flexDirection: "row", alignItems: "flex-start", gap: layout.tileGap, marginTop: layout.tileGap },
   metricCell: { flex: 1 },
   sourceLine: { fontSize: 12, lineHeight: 18, marginTop: 10, marginBottom: 6 },
   quickAdd: { flexDirection: "row", gap: 8, borderRadius: 16 },
-  quickButton: { flex: 1, minHeight: 82, borderWidth: 1, borderRadius: 13, alignItems: "center", justifyContent: "center", paddingVertical: 10, position: "relative" },
+  quickButton: { flex: 1, minHeight: 88, borderWidth: 1, borderRadius: 16, alignItems: "center", justifyContent: "center", paddingVertical: 10, position: "relative", shadowColor: "#000000", shadowOpacity: 0.035, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
   quickAmount: { fontSize: 18, fontWeight: "700", letterSpacing: -0.4 },
   quickUnit: { fontSize: 11, marginTop: 1 },
   quickPlus: { position: "absolute", top: 5, right: 8, fontSize: 17, fontWeight: "500" },
-  customAddButton: { minHeight: 46, borderRadius: 13, alignItems: "center", justifyContent: "center", marginTop: 10 },
+  customAddButton: { minHeight: 50, borderRadius: 15, alignItems: "center", justifyContent: "center", marginTop: 10, shadowColor: "#000000", shadowOpacity: 0.08, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   customAddText: { fontSize: 14, fontWeight: "700" },
   smallNote: { fontSize: 11, lineHeight: 16, marginTop: 9 },
   emptyState: { paddingVertical: 17, paddingHorizontal: 15, borderWidth: 1, borderRadius: 13 },

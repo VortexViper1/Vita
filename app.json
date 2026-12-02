@@ -1,4 +1,3 @@
-
 {
   "expo": {
     "name": "Vita",
@@ -20,16 +19,20 @@
         }
       ],
       "expo-secure-store",
-      [
-        "expo-splash-screen",
-        {
-          "backgroundColor": "#000000",
-          "dark": {
-            "backgroundColor": "#000000"
-          }
-        }
-      ],
-      "react-native-health-connect"
+[
+  "expo-splash-screen",
+  {
+    "image": "./assets/images/icon.jpeg",
+    "imageWidth": 200,
+    "resizeMode": "contain",
+    "backgroundColor": "#000000",
+    "dark": {
+      "backgroundColor": "#000000"
+    }
+  }
+],
+      "react-native-health-connect",
+      "expo-web-browser"
     ],
     "ios": {
       "bundleIdentifier": "com.anonymous.healthtracker",
@@ -39,6 +42,7 @@
     },
     "android": {
       "package": "com.anonymous.healthtracker",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.jpeg",
         "backgroundColor": "#0A0F0D"

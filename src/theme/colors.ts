@@ -2,57 +2,72 @@
  * Application color tokens.
  *
  * Direction
- * - Dark (Apple Fitness): pure black canvas, #1C1C1E-style raised cards,
- *   neon activity-ring colors. Depth comes from surface steps, not shadows.
- * - Light (OriginOS Health): soft cool-gray canvas with pure white cards,
- *   so tiles float on the background.
+ * - Dark (emerald glass): deep forest canvas, translucent emerald surfaces,
+ *   soft mint highlights. Depth comes from translucency + 1px borders.
+ * - Light: mint-tinted cool canvas with white cards.
  *
- * All existing token names are unchanged; `ring*` tokens are additions.
- * `darkColors` is the source of truth for the key set.
+ * All existing token names are unchanged. `glass*` and `sleep*` tokens are
+ * additions. `darkColors` is the source of truth for the key set.
  */
 
 export const darkColors = {
   // Backgrounds
-  background: "#000000",
-  backgroundRaised: "#0A0A0C",
-  backgroundElevated: "#1C1C1E",
+  background: "#071510",
+  backgroundRaised: "#0B1D16",
+  backgroundElevated: "#163328",
 
   // Surfaces (each step is one notch lighter than the last)
-  surface: "#1C1C1E",
-  surfaceAlt: "#2C2C2E",
-  surfaceMuted: "#3A3A3C",
+  surface: "#10271E",
+  surfaceAlt: "#163328",
+  surfaceMuted: "#1F4034",
 
   // Borders / rules
-  line: "rgba(255,255,255,0.08)",
-  lineStrong: "rgba(255,255,255,0.16)",
-  border: "rgba(255,255,255,0.14)",
-  borderStrong: "rgba(255,255,255,0.28)",
+  line: "rgba(120,217,179,0.08)",
+  lineStrong: "rgba(120,217,179,0.16)",
+  border: "rgba(160,230,200,0.14)",
+  borderStrong: "rgba(160,230,200,0.28)",
 
   // Text
-  ink: "#FFFFFF",
-  text: "#FFFFFF",
-  inkSoft: "#B5B5BA",
-  textSecondary: "#B5B5BA",
-  inkMuted: "#8E8E93",
-  textMuted: "#8E8E93",
+  ink: "#F3F7F4",
+  text: "#F3F7F4",
+  inkSoft: "#B3C5BB",
+  textSecondary: "#B3C5BB",
+  inkMuted: "#8FA59A",
+  textMuted: "#8FA59A",
 
   // Brand / accent (positive, primary actions)
-  green: "#4CC38A",
-  greenStrong: "#3DAA75",
-  greenDeep: "#1F6B49",
-  primary: "#4CC38A",
-  mint: "#86D9AE",
+  green: "#39C99A",
+  greenStrong: "#2DB085",
+  greenDeep: "#1B6B52",
+  primary: "#39C99A",
+  mint: "#78D9B3",
 
   // Semantic accents
   cream: "#D8D2C4",
-  amber: "#FFB340",
-  red: "#FF453A",
-  blue: "#0A84FF",
+  amber: "#F2B04A",
+  red: "#FF6B6B",
+  blue: "#4DA3FF",
 
   // Activity rings
-  ringMove: "#FA114F",
-  ringExercise: "#92E82A",
-  ringStand: "#1EEAEF",
+  ringMove: "#F5617F",
+  ringExercise: "#B8E86B",
+  ringStand: "#4FD8E0",
+
+  // Sleep stages
+  sleepAwake: "#F28B5B",
+  sleepRem: "#F2C14E",
+  sleepCore: "#A7DB5C",
+  sleepDeep: "#39C99A",
+
+  // Glass
+  glassFill: "rgba(22,51,40,0.55)",
+  glassFillStrong: "rgba(14,36,28,0.88)",
+  glassBorder: "rgba(255,255,255,0.10)",
+  glassHighlight: "rgba(255,255,255,0.07)",
+  glassGradientStart: "rgba(57,201,154,0.16)",
+  glassGradientEnd: "rgba(16,39,30,0.40)",
+  glowTop: "rgba(57,201,154,0.20)",
+  scrim: "rgba(3,10,7,0.6)",
 
   // Base
   white: "#FFFFFF",
@@ -61,28 +76,28 @@ export const darkColors = {
 
 export const lightColors = {
   // Backgrounds
-  background: "#F2F3F7",
+  background: "#EEF5F1",
   backgroundRaised: "#FFFFFF",
   backgroundElevated: "#FFFFFF",
 
-  // Surfaces (cards are white on the gray canvas; each step is darker)
+  // Surfaces (cards are white on the mint canvas; each step is darker)
   surface: "#FFFFFF",
-  surfaceAlt: "#F5F6FA",
-  surfaceMuted: "#E8EAF0",
+  surfaceAlt: "#F3F8F5",
+  surfaceMuted: "#E3EEE8",
 
   // Borders / rules
-  line: "rgba(60,60,67,0.10)",
-  lineStrong: "rgba(60,60,67,0.20)",
-  border: "rgba(60,60,67,0.18)",
-  borderStrong: "rgba(60,60,67,0.34)",
+  line: "rgba(20,70,50,0.08)",
+  lineStrong: "rgba(20,70,50,0.18)",
+  border: "rgba(20,70,50,0.14)",
+  borderStrong: "rgba(20,70,50,0.30)",
 
   // Text
-  ink: "#16171A",
-  text: "#16171A",
-  inkSoft: "#4E4F57",
-  textSecondary: "#4E4F57",
-  inkMuted: "#797B85",
-  textMuted: "#797B85",
+  ink: "#10201A",
+  text: "#10201A",
+  inkSoft: "#44564D",
+  textSecondary: "#44564D",
+  inkMuted: "#6E8077",
+  textMuted: "#6E8077",
 
   // Brand / accent (positive, primary actions)
   green: "#1E7F52",
@@ -98,9 +113,25 @@ export const lightColors = {
   blue: "#0066CC",
 
   // Activity rings
-  ringMove: "#F0104A",
+  ringMove: "#E0345B",
   ringExercise: "#6FCB10",
-  ringStand: "#12BFC4",
+  ringStand: "#12AEB4",
+
+  // Sleep stages
+  sleepAwake: "#D9693A",
+  sleepRem: "#C99A12",
+  sleepCore: "#7BB32E",
+  sleepDeep: "#1E7F52",
+
+  // Glass
+  glassFill: "rgba(255,255,255,0.72)",
+  glassFillStrong: "rgba(255,255,255,0.92)",
+  glassBorder: "rgba(30,127,82,0.14)",
+  glassHighlight: "rgba(255,255,255,0.90)",
+  glassGradientStart: "rgba(30,127,82,0.08)",
+  glassGradientEnd: "rgba(255,255,255,0.60)",
+  glowTop: "rgba(30,127,82,0.12)",
+  scrim: "rgba(16,32,26,0.35)",
 
   // Base
   white: "#FFFFFF",

@@ -39,11 +39,14 @@ export default function AppHeader({
           accessibilityLabel="Open menu"
           style={({ pressed }) => [
             styles.slot,
-            styles.leadingSlot,
-            pressed && { backgroundColor: colors.surfaceAlt },
+            styles.glassButton,
+            {
+              backgroundColor: pressed ? colors.surfaceAlt : colors.glassFill,
+              borderColor: colors.glassBorder,
+            },
           ]}
         >
-          <Ionicons name="menu-outline" size={24} color={colors.text} />
+          <Ionicons name="menu-outline" size={22} color={colors.text} />
         </Pressable>
       ) : (
         <View style={styles.slot} />
@@ -86,12 +89,15 @@ export default function AppHeader({
               style={[
                 styles.avatar,
                 {
-                  borderColor: colors.border,
-                  backgroundColor: pressed ? colors.surfaceAlt : "transparent",
+                  backgroundColor: colors.primary,
+                  opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
-              <Text variant="bodySmall" tone="accent" style={styles.avatarText}>
+              <Text
+                variant="bodySmall"
+                style={[styles.avatarText, { color: colors.background }]}
+              >
                 {profileInitial}
               </Text>
             </View>
@@ -119,10 +125,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  leadingSlot: {
+  glassButton: {
     borderRadius: radius.pill,
-    // Optically aligns the icon with the content edge below.
-    marginLeft: -spacing.sm,
+    borderWidth: borderWidth.thin,
   },
   center: {
     flex: 1,
@@ -133,14 +138,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   avatar: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     borderRadius: radius.pill,
-    borderWidth: borderWidth.hairline,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: {
-    fontWeight: "600",
+    fontWeight: "700",
   },
 });

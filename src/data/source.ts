@@ -198,12 +198,13 @@ async function safeReadRecords(
 async function getActivity(): Promise<ActivityData> {
   const today = startOfToday();
 
-  const [stepsResult, distanceResult, caloriesResult, exerciseRecords] =
+  const [stepsResult, distanceResult, caloriesResult, exerciseRecords, body] =
     await Promise.all([
       aggregate("Steps", today),
       aggregate("Distance", today),
       aggregate("ActiveCaloriesBurned", today),
       safeReadRecords("ExerciseSession", today),
+      getBody(),
     ]);
 
   const steps = num(stepsResult?.COUNT_TOTAL);
@@ -216,12 +217,22 @@ async function getActivity(): Promise<ActivityData> {
   );
   const distanceKm = distanceMeters / 1000;
 
-  const activeKcal = num(
+  const rawMeasuredKcal =
     caloriesResult?.ACTIVE_CALORIES_TOTAL?.inKilocalories ??
-      (caloriesResult?.ACTIVE_CALORIES_TOTAL?.inCalories != null
-        ? num(caloriesResult.ACTIVE_CALORIES_TOTAL.inCalories) / 1000
-        : caloriesResult?.inKilocalories),
+    (caloriesResult?.ACTIVE_CALORIES_TOTAL?.inCalories != null
+      ? num(caloriesResult.ACTIVE_CALORIES_TOTAL.inCalories) / 1000
+      : caloriesResult?.inKilocalories);
+
+  const measuredKcal =
+    rawMeasuredKcal == null ? undefined : num(rawMeasuredKcal);
+  const hasMeasuredCalories =
+    measuredKcal !== undefined && measuredKcal > 0;
+  const estimatedKcal = estimateWalkingCalories(
+    body.weightKg,
+    distanceKm,
+    steps,
   );
+  const activeKcal = hasMeasuredCalories ? measuredKcal : estimatedKcal;
 
   const workouts = exerciseRecords.map((record: any) => ({
     id: String(
@@ -244,6 +255,11 @@ async function getActivity(): Promise<ActivityData> {
     stepGoal: GOALS.steps,
     distanceKm,
     activeKcal,
+    activeKcalSource: hasMeasuredCalories
+      ? "measured"
+      : estimatedKcal !== undefined
+        ? "estimated"
+        : "unavailable",
     workouts,
   };
 }
@@ -311,39 +327,97 @@ async function getHydration(): Promise<HydrationData> {
 }
 
 async function getSleep(): Promise<SleepData> {
+  const now = new Date();
   const from = daysAgo(1);
   from.setHours(18, 0, 0, 0);
 
-  const records = await safeReadRecords("SleepSession", from);
+  // Health Connect and manual journal entries are independent sources.
+  // Load them together so the dashboard and every useSleep() consumer agree.
+  const [records, userId] = await Promise.all([
+    safeReadRecords("SleepSession", from, now),
+    currentUserId(),
+  ]);
 
-  const sessions = records
-    .map((record: any) => ({
-      start: new Date(record.startTime).getTime(),
-      end: new Date(record.endTime).getTime(),
-      stages: Array.isArray(record.stages) ? record.stages : [],
-    }))
+  type SleepCandidate = {
+    start: number;
+    end: number;
+    durationMin: number;
+    source: "health" | "manual";
+  };
+
+  const candidates: SleepCandidate[] = records
+    .map((record: any) => {
+      const start = new Date(record.startTime).getTime();
+      const end = new Date(record.endTime).getTime();
+
+      return {
+        start,
+        end,
+        durationMin: Math.round((end - start) / 60000),
+        source: "health" as const,
+      };
+    })
     .filter(
-      (record: any) =>
-        Number.isFinite(record.start) &&
-        Number.isFinite(record.end) &&
-        record.end > record.start,
+      (session) =>
+        Number.isFinite(session.start) &&
+        Number.isFinite(session.end) &&
+        session.end > session.start &&
+        session.end <= now.getTime() &&
+        session.durationMin > 0,
     );
 
-  const durationMin = Math.round(
-    sessions.reduce(
-      (sum: number, session: any) => sum + (session.end - session.start),
-      0,
-    ) / 60000,
-  );
+  if (userId) {
+    try {
+      const { data, error } = await supabase
+        .from("manual_sleep_logs")
+        .select("sleep_date, bedtime, wake_time, duration_min")
+        .eq("user_id", userId)
+        // Sleep is grouped by the date the session started, not its wake date.
+        // This keeps overnight sessions visible when bedtime is yesterday
+        // and wake-up is today.
+        .gte("sleep_date", localDate(from))
+        .lte("sleep_date", localDate(now))
+        .order("sleep_date", { ascending: false })
+        .limit(30);
 
-  const earliest =
-    sessions.length > 0
-      ? Math.min(...sessions.map((item: any) => item.start))
-      : undefined;
-  const latest =
-    sessions.length > 0
-      ? Math.max(...sessions.map((item: any) => item.end))
-      : undefined;
+      if (error) {
+        console.warn(
+          "[Supabase] Could not load manual sleep entries:",
+          error.message,
+        );
+      } else {
+        for (const row of data ?? []) {
+          const start = new Date(row.bedtime).getTime();
+          const end = new Date(row.wake_time).getTime();
+          const durationMin = num(row.duration_min);
+
+          if (
+            Number.isFinite(start) &&
+            Number.isFinite(end) &&
+            end > start &&
+            durationMin > 0
+          ) {
+            candidates.push({
+              start,
+              end,
+              durationMin,
+              source: "manual",
+            });
+          }
+        }
+      }
+    } catch (error) {
+      // A Supabase issue must not prevent synced Health Connect sleep
+      // from remaining available.
+      console.warn("[Supabase] Could not load manual sleep entries:", error);
+    }
+  }
+
+  // Show the most recently completed sleep session. Do not add manual and
+  // synced sessions together: they may describe the same night.
+  const latest = candidates.sort((a, b) => b.end - a.end)[0];
+
+  const durationMin = latest?.durationMin ?? 0;
 
   return {
     durationMin,
@@ -353,14 +427,11 @@ async function getSleep(): Promise<SleepData> {
         ? Math.min(100, Math.round((durationMin / GOALS.sleepMin) * 100))
         : undefined,
     bedtime:
-      earliest === undefined ? undefined : new Date(earliest).toISOString(),
-    wakeTime: latest === undefined ? undefined : new Date(latest).toISOString(),
-    stages: {
-      deepMin: 0,
-      remMin: 0,
-      lightMin: durationMin,
-      awakeMin: 0,
-    },
+      latest === undefined ? undefined : new Date(latest.start).toISOString(),
+    wakeTime:
+      latest === undefined ? undefined : new Date(latest.end).toISOString(),
+    // Stage breakdown is intentionally omitted until actual stage intervals
+    // are mapped from the provider. Never fabricate Light/Deep/REM values.
   };
 }
 
@@ -511,3 +582,23 @@ export const healthDataSource: HealthDataSource = {
   getSleep,
   getBody,
 };
+function estimateWalkingCalories(
+  weightKg: number | undefined,
+  distanceKm: number,
+  steps: number,
+): number | undefined {
+  if (!weightKg || weightKg <= 0 || steps <= 0) {
+    return undefined;
+  }
+
+  // Use measured walking distance where available.
+  // Otherwise approximate distance using a 0.75 m stride.
+  const estimatedDistance =
+    distanceKm > 0
+      ? distanceKm
+      : (steps * 0.75) / 1000;
+
+  if (estimatedDistance <= 0) return undefined;
+
+  return Math.round(0.5 * weightKg * estimatedDistance);
+}

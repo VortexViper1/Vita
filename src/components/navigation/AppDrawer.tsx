@@ -1,11 +1,12 @@
-
 import React, {
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-
+import {
+  Image,
+} from "react-native";
 import {
   Animated,
   Easing,
@@ -20,6 +21,7 @@ import {
 import { usePathname } from "expo-router";
 import type { Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTransitionNavigate } from "./Transitionprovider";
@@ -59,7 +61,6 @@ interface AppDrawerProps {
 
 const ANIMATION_MS = 240;
 const NAVIGATE_CLOSE_DELAY_MS = ANIMATION_MS + 20;
-const BACKDROP_OPACITY = 0.5;
 
 export default function AppDrawer({
   visible,
@@ -70,7 +71,6 @@ export default function AppDrawer({
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
 
-  // IMPORTANT: Hooks must be called inside the component.
   const go = useTransitionNavigate();
 
   const drawerWidth = Math.min(width * 0.84, 360);
@@ -82,9 +82,7 @@ export default function AppDrawer({
 
   const [isMounted, setIsMounted] = useState(visible);
 
-  // ========================================
   // DRAWER ANIMATION
-  // ========================================
 
   useEffect(() => {
     if (visible) {
@@ -109,9 +107,7 @@ export default function AppDrawer({
     };
   }, [visible, progress]);
 
-  // ========================================
   // CLEANUP
-  // ========================================
 
   useEffect(() => {
     return () => {
@@ -121,26 +117,20 @@ export default function AppDrawer({
     };
   }, []);
 
-  // ========================================
   // SIDEBAR NAVIGATION
-  // ========================================
 
   const navigate = useCallback(
     (route: Href) => {
-      // Close the drawer first.
       onClose();
 
-      // Do not navigate to the current section.
       if (toPathname(route) === pathname) {
         return;
       }
 
-      // Cancel any previously queued navigation.
       if (navigateTimeout.current) {
         clearTimeout(navigateTimeout.current);
       }
 
-      // Start the shared Vita transition after the drawer closes.
       navigateTimeout.current = setTimeout(() => {
         navigateTimeout.current = null;
         go(route);
@@ -149,10 +139,6 @@ export default function AppDrawer({
     [onClose, pathname, go],
   );
 
-  // ========================================
-  // DRAWER STYLES
-  // ========================================
-
   const translateX = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [-drawerWidth, 0],
@@ -160,12 +146,8 @@ export default function AppDrawer({
 
   const backdropOpacity = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, BACKDROP_OPACITY],
+    outputRange: [0, 1],
   });
-
-  // ========================================
-  // RENDER
-  // ========================================
 
   return (
     <Modal
@@ -184,7 +166,7 @@ export default function AppDrawer({
           pointerEvents="none"
           style={[
             styles.backdrop,
-            { opacity: backdropOpacity },
+            { backgroundColor: colors.scrim, opacity: backdropOpacity },
           ]}
         />
 
@@ -200,27 +182,49 @@ export default function AppDrawer({
             styles.drawer,
             {
               width: drawerWidth,
-              backgroundColor: colors.backgroundElevated,
-              borderRightColor: colors.border,
+              backgroundColor: colors.backgroundRaised,
+              borderColor: colors.glassBorder,
               paddingTop: insets.top + spacing.lg,
               paddingBottom: insets.bottom + spacing.lg,
               transform: [{ translateX }],
             },
           ]}
         >
+          <LinearGradient
+            pointerEvents="none"
+            colors={[colors.glowTop, "transparent"]}
+            style={styles.glow}
+          />
+
           {/* HEADER */}
 
           <View style={styles.header}>
-            <View>
-              <Text variant="heading2">Vita</Text>
+            <View style={styles.brandRow}>
+<View style={styles.header}>
+  <View style={styles.brandRow}>
+    <View style={styles.brandMark}>
+      <Image
+        source={require("../../../assets/images/ringlogo.png")}
+        style={styles.brandLogo}
+        resizeMode="contain"
+      />
+    </View>
 
-              <Text
-                variant="label"
-                tone="muted"
-                style={styles.tagline}
-              >
-                A daily record
-              </Text>
+    {/* Keep the rest of your brand row here */}
+  </View>
+</View>
+
+              <View>
+                <Text variant="heading2">Vita</Text>
+
+                <Text
+                  variant="label"
+                  tone="muted"
+                  style={styles.tagline}
+                >
+                  A daily record
+                </Text>
+              </View>
             </View>
 
             <Pressable
@@ -229,14 +233,17 @@ export default function AppDrawer({
               accessibilityLabel="Close menu"
               style={({ pressed }) => [
                 styles.closeButton,
-                pressed && {
-                  backgroundColor: colors.surfaceAlt,
+                {
+                  backgroundColor: pressed
+                    ? colors.surfaceAlt
+                    : colors.glassFill,
+                  borderColor: colors.glassBorder,
                 },
               ]}
             >
               <Ionicons
                 name="close"
-                size={22}
+                size={20}
                 color={colors.textSecondary}
               />
             </Pressable>
@@ -251,18 +258,12 @@ export default function AppDrawer({
           >
             <NavRow
               item={overviewItem}
-              active={isNavItemActive(
-                overviewItem,
-                pathname,
-              )}
+              active={isNavItemActive(overviewItem, pathname)}
               onPress={navigate}
             />
 
             {navSections.map((section) => (
-              <View
-                key={section.title}
-                style={styles.group}
-              >
+              <View key={section.title} style={styles.group}>
                 <Text
                   variant="label"
                   tone="muted"
@@ -276,10 +277,7 @@ export default function AppDrawer({
                   <NavRow
                     key={item.label}
                     item={item}
-                    active={isNavItemActive(
-                      item,
-                      pathname,
-                    )}
+                    active={isNavItemActive(item, pathname)}
                     onPress={navigate}
                   />
                 ))}
@@ -292,15 +290,12 @@ export default function AppDrawer({
           <View
             style={[
               styles.bottom,
-              { borderTopColor: colors.border },
+              { borderTopColor: colors.line },
             ]}
           >
             <NavRow
               item={settingsItem}
-              active={isNavItemActive(
-                settingsItem,
-                pathname,
-              )}
+              active={isNavItemActive(settingsItem, pathname)}
               onPress={navigate}
             />
           </View>
@@ -310,10 +305,6 @@ export default function AppDrawer({
   );
 }
 
-// ========================================
-// STYLES
-// ========================================
-
 const styles = StyleSheet.create({
   modal: {
     flex: 1,
@@ -322,13 +313,24 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
   },
 
   drawer: {
     flexShrink: 0,
-    borderRightWidth: borderWidth.hairline,
+    borderWidth: borderWidth.thin,
+    borderLeftWidth: 0,
+    borderTopRightRadius: radius.card,
+    borderBottomRightRadius: radius.card,
     paddingHorizontal: spacing.lg,
+    overflow: "hidden",
+  },
+
+  glow: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 220,
   },
 
   header: {
@@ -336,8 +338,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: spacing.xl,
-    paddingLeft: spacing.md,
+    paddingLeft: spacing.xs,
   },
+
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+
+brandMark: {
+  width: 42,
+  height: 42,
+  borderRadius: 13,
+  overflow: "hidden",
+  alignItems: "center",
+  justifyContent: "center",
+},
+
+brandLogo: {
+  width: "100%",
+  height: "100%",
+},
 
   tagline: {
     marginTop: 2,
@@ -347,6 +369,7 @@ const styles = StyleSheet.create({
     width: layout.minTouchTarget,
     height: layout.minTouchTarget,
     borderRadius: radius.pill,
+    borderWidth: borderWidth.thin,
     alignItems: "center",
     justifyContent: "center",
   },

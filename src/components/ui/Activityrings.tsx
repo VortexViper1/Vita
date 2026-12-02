@@ -53,16 +53,31 @@ function RingArc({
     strokeDashoffset: circumference * (1 - value.value),
   }));
 
+  const dash = `${circumference} ${circumference}`;
+
   return (
-<G transform={`rotate(-90 ${center} ${center})`}>
-      {/* Track: same hue at low opacity, like Apple's rings */}
+    <G transform={`rotate(-90 ${center} ${center})`}>
+      {/* Track: same hue at low opacity */}
       <Circle
         cx={center}
         cy={center}
         r={radius}
         stroke={color}
-        strokeOpacity={0.2}
+        strokeOpacity={0.16}
         strokeWidth={stroke}
+        fill="none"
+      />
+      {/* Soft glow */}
+      <AnimatedCircle
+        cx={center}
+        cy={center}
+        r={radius}
+        stroke={color}
+        strokeOpacity={0.18}
+        strokeWidth={stroke + 4}
+        strokeLinecap="round"
+        strokeDasharray={dash}
+        animatedProps={animatedProps}
         fill="none"
       />
       <AnimatedCircle
@@ -72,7 +87,7 @@ function RingArc({
         stroke={color}
         strokeWidth={stroke}
         strokeLinecap="round"
-        strokeDasharray={`${circumference} ${circumference}`}
+        strokeDasharray={dash}
         animatedProps={animatedProps}
         fill="none"
       />

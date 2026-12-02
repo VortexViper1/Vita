@@ -2,7 +2,8 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useTheme } from "../../theme/ThemeProvider";
-import { borderWidth, radius, spacing } from "../../theme/spacing";
+import { borderWidth, spacing } from "../../theme/spacing";
+import Card from "./Card";
 import { Text } from "./Text";
 
 type StatusTone = "neutral" | "positive" | "attention" | "negative";
@@ -16,7 +17,7 @@ export interface MetricProps {
   status?: string;
   statusTone?: StatusTone;
   size?: MetricSize;
-  /** Card-style tile (OriginOS). Without it, the original ruled layout. */
+  /** Glass tile. Without it, the original ruled layout. */
   tile?: boolean;
   /** Forces a tile to be square. Put two per row for the 2-column grid. */
   square?: boolean;
@@ -51,30 +52,12 @@ function Metric({
     value !== undefined && value !== null ? String(value) : "—";
   const spokenValue = unit ? `${displayValue} ${unit}` : displayValue;
   const supportingText = context ?? status;
+  const a11yLabel = `${label}: ${spokenValue}${
+    supportingText ? `. ${supportingText}` : ""
+  }`;
 
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${label}: ${spokenValue}${
-        supportingText ? `. ${supportingText}` : ""
-      }`}
-      style={[
-        styles.container,
-        tile
-          ? {
-              backgroundColor: colors.surface,
-              borderRadius: radius.card,
-              padding: spacing.xl,
-              justifyContent: "space-between",
-              aspectRatio: square ? 1 : undefined,
-            }
-          : {
-              borderTopWidth: borderWidth.hairline,
-              borderTopColor: colors.line,
-              paddingTop: spacing.md,
-            },
-      ]}
-    >
+  const content = (
+    <>
       <View style={styles.header}>
         {icon}
         <Text
@@ -111,6 +94,35 @@ function Metric({
           </Text>
         ) : null}
       </View>
+    </>
+  );
+
+  if (tile) {
+    return (
+      <Card
+        accessible
+        accessibilityLabel={a11yLabel}
+        style={[styles.container, styles.tile, square && styles.square]}
+      >
+        {content}
+      </Card>
+    );
+  }
+
+  return (
+    <View
+      accessible
+      accessibilityLabel={a11yLabel}
+      style={[
+        styles.container,
+        {
+          borderTopWidth: borderWidth.hairline,
+          borderTopColor: colors.line,
+          paddingTop: spacing.md,
+        },
+      ]}
+    >
+      {content}
     </View>
   );
 }
@@ -122,6 +134,12 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     gap: spacing.xs,
+  },
+  tile: {
+    justifyContent: "space-between",
+  },
+  square: {
+    aspectRatio: 1,
   },
   header: {
     flexDirection: "row",

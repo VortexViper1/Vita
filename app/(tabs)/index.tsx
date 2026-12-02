@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, StyleSheet, View } from "react-native";
-
+import { Pressable, StyleSheet } from "react-native";
+import { Image, View } from "react-native";
 import { supabase } from "../../src/lib/supabase";
 import { useTransitionNavigate } from "../../src/components/navigation/Transitionprovider";
 
@@ -34,8 +34,9 @@ import {
 } from "../../src/data/hooks";
 import type { Resource } from "../../src/data/resource";
 import type { DailyScore } from "../../src/data/types";
+import { syncGoalReminderProgress } from "../../utils/goalReminderSync";
 import { useTheme } from "../../src/theme/ThemeProvider";
-import { layout, spacing } from "../../src/theme/spacing";
+import { borderWidth, radius, spacing } from "../../src/theme/spacing";
 
 // Shown only in the "not connected" state.
 const STEP_GOAL = "10,000";
@@ -48,23 +49,27 @@ const IMG_HYDRATION = "https://images.pexels.com/photos/10415537/pexels-photo-10
 const IMG_SLEEP = "https://images.pexels.com/photos/6754022/pexels-photo-6754022.jpeg?auto=compress&cs=tinysrgb&w=700&h=700&fit=crop";
 const IMG_WEIGHT = "https://images.pexels.com/photos/27810154/pexels-photo-27810154.jpeg?auto=compress&cs=tinysrgb&w=700&h=700&fit=crop";
 
-function formatDate(): string {
+const SCORE_SEGMENTS = 10;
+const SEGMENT_INDEXES = Array.from({ length: SCORE_SEGMENTS }, (_, i) => i);
+
+function formatMonthYear(): string {
   return new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    day: "numeric",
+    weekday: "short",
     month: "long",
+    year: "numeric",
   }).format(new Date());
 }
 
-function scoreContext(score: DailyScore): string | undefined {
-  const parts = [
-    score.streakDays !== undefined ? `${score.streakDays}-day streak` : undefined,
-    score.goalsComplete !== undefined && score.goalsTotal !== undefined
-      ? `${score.goalsComplete} of ${score.goalsTotal} goals complete`
-      : undefined,
-  ].filter(Boolean);
+function streakText(score: DailyScore): string | undefined {
+  return score.streakDays !== undefined
+    ? `${score.streakDays}-day streak`
+    : undefined;
+}
 
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+function goalsText(score: DailyScore): string | undefined {
+  return score.goalsComplete !== undefined && score.goalsTotal !== undefined
+    ? `${score.goalsComplete} of ${score.goalsTotal} goals complete`
+    : undefined;
 }
 
 function dataOf<T>(resource: Resource<T>): T | undefined {
@@ -93,8 +98,7 @@ export default function TodayScreen() {
   const { colors } = useTheme();
   const stackSize = useStackSize();
 
-  // IMPORTANT:
-  // The hook must be inside the component.
+  // IMPORTANT: the hook must be inside the component.
   const go = useTransitionNavigate();
 
   const [username, setUsername] = useState("Your account");
@@ -133,7 +137,9 @@ export default function TodayScreen() {
     }
 
     void loadProfile();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -164,8 +170,24 @@ export default function TodayScreen() {
   // Keep the latest resources in a ref so the focus callback stays stable.
   // Depending on them directly caused an endless refresh loop: refresh()
   // updates state -> new resource objects -> new callback -> effect re-runs.
-  const focusResources = useRef({ hydration, body, nutrition, score });
-  focusResources.current = { hydration, body, nutrition, score };
+  const focusResources = useRef({
+    activity,
+    hydration,
+    nutrition,
+    sleep,
+    body,
+    score,
+  });
+
+  focusResources.current = {
+    activity,
+    hydration,
+    nutrition,
+    sleep,
+    body,
+    score,
+  };
+
   const hasFocusedOnce = useRef(false);
 
   // Refresh database-backed values only when returning to Today.
@@ -179,9 +201,12 @@ export default function TodayScreen() {
       }
 
       const current = focusResources.current;
+
+      refreshIfAvailable(current.activity);
       refreshIfAvailable(current.hydration);
-      refreshIfAvailable(current.body);
       refreshIfAvailable(current.nutrition);
+      refreshIfAvailable(current.sleep);
+      refreshIfAvailable(current.body);
       refreshIfAvailable(current.score);
     }, []),
   );
@@ -213,6 +238,45 @@ export default function TodayScreen() {
   const s = dataOf(sleep);
   const b = dataOf(body);
 
+  // Sync current health progress and push token to Supabase.
+  // AsyncStorage deduplication in goalReminders.ts prevents repeat reminders
+  // for the same goal on the same local calendar day on this device.
+  const reminderSyncKey = useRef("");
+
+  useEffect(() => {
+    if (!a || !h || !s) return;
+
+    const syncKey = [
+      a.steps,
+      a.stepGoal,
+      h.intakeMl,
+      h.targetMl,
+      s.durationMin,
+      s.targetMin ?? 480,
+    ].join(":");
+
+    if (reminderSyncKey.current === syncKey) return;
+    reminderSyncKey.current = syncKey;
+
+    void syncGoalReminderProgress({
+      steps: {
+        current: a.steps,
+        target: a.stepGoal,
+      },
+      hydrationMl: {
+        current: h.intakeMl,
+        target: h.targetMl,
+      },
+      sleepMinutes: {
+        current: s.durationMin,
+        target: s.targetMin ?? 480,
+      },
+    }).catch((error) => {
+      reminderSyncKey.current = "";
+      console.warn("Vīta goal progress sync failed:", error);
+    });
+  }, [a, h, s]);
+
   /*
    * HERO RINGS
    */
@@ -222,7 +286,7 @@ export default function TodayScreen() {
     rings.push({
       label: "Steps",
       value: a ? `${formatNumber(a.steps)} / ${formatNumber(a.stepGoal)}` : "—",
-      color: colors.ringMove,
+      color: colors.primary,
       progress: a ? progressOf(a.steps, a.stepGoal) : 0,
     });
   }
@@ -269,13 +333,22 @@ export default function TodayScreen() {
     b &&
       b.weightKg !== undefined && {
         title: "Weight",
-        subtitle: `${formatNumber(b.weightKg, 1)} kg`,
+        subtitle: `${formatNumber(b.weightKg, 1)}  kg`,
         image: { uri: IMG_WEIGHT },
       },
   ].filter(Boolean) as StackItem[];
 
   const kcal = a?.activeKcal;
   const water = h ? formatVolume(h.intakeMl) : undefined;
+
+  const firstName = username.split(" ")[0];
+  const initial = (firstName[0] ?? "G").toUpperCase();
+  const today = new Date();
+
+  const glassButton = {
+    backgroundColor: colors.glassFill,
+    borderColor: colors.glassBorder,
+  };
 
   return (
     <TabScreen
@@ -284,35 +357,172 @@ export default function TodayScreen() {
       refreshing={refreshing}
       onRefresh={onRefresh}
     >
-      <View style={styles.profileHeader}>
-        <View style={styles.profileInfo}>
-          <Text variant="label" tone="muted">WELCOME BACK</Text>
-          <Text variant="heading2" numberOfLines={1}>{username}</Text>
+      {/* HEADER */}
+      <View style={styles.topBar}>
+        <View
+          style={[styles.brandPill, glassButton]}
+          accessible
+          accessibilityLabel="Vita"
+        >
+<View style={styles.brandMark}>
+  <Image
+    source={require("../../assets/images/ringlogo.png")}
+    style={styles.brandLogo}
+    resizeMode="contain"
+    accessibilityLabel="Vīta logo"
+  />
+</View>
+          <Text variant="bodyMedium">Vita</Text>
         </View>
-        <View accessibilityLabel="Logged-in user profile" style={[styles.profileButton, { borderColor: colors.ringStand }]}>
-          <Ionicons name="person-outline" size={22} color={colors.ringStand} />
+
+        <View style={styles.topActions}>
+          <Pressable
+            onPress={() => go("/settings" as Href)}
+            accessibilityRole="button"
+            accessibilityLabel="Profile and settings"
+            style={({ pressed }) => [
+              styles.avatar,
+              { backgroundColor: colors.primary, opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <Text
+              variant="bodySmall"
+              style={[styles.avatarText, { color: colors.background }]}
+            >
+              {initial}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleLogout}
+            disabled={loggingOut}
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
+            style={({ pressed }) => [
+              styles.iconButton,
+              glassButton,
+              { opacity: loggingOut ? 0.5 : pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Ionicons name="log-out-outline" size={18} color={colors.textSecondary} />
+          </Pressable>
         </View>
       </View>
 
-      <Pressable
-        onPress={handleLogout}
-        disabled={loggingOut}
-        accessibilityRole="button"
-        accessibilityLabel="Log out"
-        style={({ pressed }) => [styles.logoutButton, { opacity: loggingOut ? 0.55 : pressed ? 0.7 : 1 }]}
-      >
-        <Ionicons name="log-out-outline" size={18} color={colors.amber} />
-        <Text>{loggingOut ? "Signing out…" : "Log out"}</Text>
-      </Pressable>
+      <View style={styles.dateRow}>
+        <View style={[styles.dateBadge, glassButton]}>
+          <Text variant="caption" style={{ color: colors.primary }}>
+            {today.getDate()}
+          </Text>
+        </View>
+        <Text variant="bodySmall" tone="secondary">
+          {formatMonthYear()}
+        </Text>
+      </View>
 
-      {authError ? <Text>{authError}</Text> : null}
+      <View style={styles.greeting}>
+        <Text variant="display" numberOfLines={1}>
+          Welcome,
+        </Text>
+        <Text variant="display" numberOfLines={1} style={{ color: colors.mint }}>
+           {firstName}
+        </Text>
+      </View>
 
-      <Text variant="label" tone="muted">
-        {formatDate()}
-      </Text>
+      {authError ? (
+        <Text tone="secondary" style={styles.errorText}>
+          {authError}
+        </Text>
+      ) : null}
 
       {hasSource ? (
         <>
+          <View style={styles.ctaRow}>
+            <Pressable
+              onPress={() => go("/progress" as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="View progress"
+              style={({ pressed }) => [
+                styles.cta,
+                { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
+              <Text variant="bodyMedium" style={{ color: colors.background }}>
+                View progress
+              </Text>
+              <Ionicons name="arrow-forward" size={18} color={colors.background} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => go("/activity" as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="Open activity"
+              style={({ pressed }) => [
+                styles.iconButton,
+                glassButton,
+                { opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Ionicons name="walk-outline" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+
+          {/* DAILY SCORE */}
+          {score.status === "ready" ? (
+            <Card
+              accessible
+              accessibilityLabel={`Daily score ${formatNumber(score.data.value)} out of 100`}
+              style={styles.scoreCard}
+            >
+              <View style={styles.scoreHeader}>
+                <View style={styles.scoreTitle}>
+                  <View style={[styles.chipIcon, { backgroundColor: colors.glassGradientStart }]}>
+                    <Ionicons name="fitness-outline" size={18} color={colors.primary} />
+                  </View>
+                  <Text variant="heading3">Daily score</Text>
+                </View>
+
+                {streakText(score.data) ? (
+                  <View style={[styles.statusChip, { backgroundColor: colors.surfaceAlt }]}>
+                    <Text variant="caption" tone="accent">
+                      {streakText(score.data)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.scoreValue}>
+                <Text variant="metric">{formatNumber(score.data.value)}</Text>
+                <Text tone="secondary" style={styles.scoreUnit}>
+                  /100
+                </Text>
+              </View>
+
+              <View style={styles.segments}>
+                {SEGMENT_INDEXES.map((i) => {
+                  const filled =
+                    i < Math.round(Math.min(Math.max(score.data.value, 0), 100) / 10);
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        styles.segment,
+                        { backgroundColor: filled ? colors.primary : colors.surfaceMuted },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+
+              {goalsText(score.data) ? (
+                <Text variant="bodySmall" tone="secondary">
+                  {goalsText(score.data)}
+                </Text>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {/* RINGS */}
           {rings.length > 0 ? (
             <Pressable
               onPress={() => go("/activity" as Href)}
@@ -324,18 +534,13 @@ export default function TodayScreen() {
             </Pressable>
           ) : null}
 
-          {score.status === "ready" ? (
-            <View style={styles.score}>
-              <Metric
-                tile
-                label="Daily score"
-                accent={colors.amber}
-                value={formatNumber(score.data.value)}
-                unit="/100"
-                context={scoreContext(score.data)}
-              />
-            </View>
-          ) : null}
+          {/* DETAILS */}
+          <View style={styles.sectionIntro}>
+            <Text variant="label" tone="muted">
+              YOUR HEALTH
+            </Text>
+            <Text variant="heading2">The details</Text>
+          </View>
 
           <TileGrid>
             {activity.status !== "unavailable" ? (
@@ -349,9 +554,17 @@ export default function TodayScreen() {
                   size="small"
                   label="Active energy"
                   accent={colors.ringExercise}
+                  icon={<Ionicons name="flame-outline" size={16} color={colors.ringExercise} />}
                   value={kcal !== undefined ? formatNumber(kcal) : undefined}
                   unit={kcal !== undefined ? "kcal" : undefined}
-                  context={statusText(activity)}
+                  context={
+                    statusText(activity) ??
+                    (a?.activeKcalSource === "measured"
+                      ? "From your health data"
+                      : a?.activeKcalSource === "estimated"
+                        ? "Estimated from weight and movement"
+                        : "No calorie data available")
+                  }
                 />
               </NavTile>
             ) : null}
@@ -367,6 +580,7 @@ export default function TodayScreen() {
                   size="small"
                   label="Hydration"
                   accent={colors.ringStand}
+                  icon={<Ionicons name="water-outline" size={16} color={colors.ringStand} />}
                   value={water?.value}
                   unit={water?.unit}
                   context={statusText(hydration)}
@@ -385,9 +599,14 @@ export default function TodayScreen() {
                   size="small"
                   label="Nutrition"
                   accent={colors.amber}
+                  icon={<Ionicons name="restaurant-outline" size={16} color={colors.amber} />}
                   value={n ? formatNumber(n.calories) : undefined}
                   unit={n ? "kcal" : undefined}
-                  context={n ? `P ${formatNumber(n.proteinG, 1)} g · C ${formatNumber(n.carbsG, 1)} g` : statusText(nutrition)}
+                  context={
+                    n
+                      ? `P ${formatNumber(n.proteinG, 1)} g · C ${formatNumber(n.carbsG, 1)} g`
+                      : statusText(nutrition)
+                  }
                 />
               </NavTile>
             ) : null}
@@ -403,6 +622,7 @@ export default function TodayScreen() {
                   size="small"
                   label="Sleep"
                   accent={colors.blue}
+                  icon={<Ionicons name="moon-outline" size={16} color={colors.blue} />}
                   value={s ? formatDuration(s.durationMin) : undefined}
                   context={s?.score !== undefined ? `Score ${s.score}` : statusText(sleep)}
                 />
@@ -420,6 +640,7 @@ export default function TodayScreen() {
                   size="small"
                   label="Weight"
                   accent={colors.mint}
+                  icon={<Ionicons name="scale-outline" size={16} color={colors.mint} />}
                   value={b?.weightKg !== undefined ? formatNumber(b.weightKg, 1) : undefined}
                   unit={b?.weightKg !== undefined ? "kg" : undefined}
                   context={statusText(body)}
@@ -431,7 +652,7 @@ export default function TodayScreen() {
           {highlights.length > 0 ? (
             <Section
               title="Highlights"
-              description="Tap the stack to flip through."
+              description="A few things worth checking in on."
             >
               <PhotoStack items={highlights} size={stackSize} />
             </Section>
@@ -456,8 +677,6 @@ function NavTile({
   spoken: string;
   children: React.ReactNode;
 }) {
-  // IMPORTANT:
-  // Use the transition hook here as well.
   const go = useTransitionNavigate();
 
   return (
@@ -555,44 +774,137 @@ function ConnectPrompt() {
 }
 
 const styles = StyleSheet.create({
-  profileHeader: {
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: spacing.xs,
+  },
+  brandPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: 6,
+    paddingLeft: 6,
+    paddingRight: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: borderWidth.thin,
+  },
+brandMark: {
+  width: 42,
+  height: 42,
+  backgroundColor: "transparent",
+  alignItems: "center",
+  justifyContent: "center",
+},
+
+brandLogo: {
+  width: 42,
+  height: 42,
+  resizeMode: "contain",
+},
+  topActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { fontWeight: "700" },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    borderWidth: borderWidth.thin,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dateRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+  },
+  dateBadge: {
+    minWidth: 28,
+    height: 28,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: borderWidth.thin,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  greeting: { marginTop: spacing.md },
+  errorText: { marginTop: spacing.sm },
+  ctaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    marginTop: spacing.xl,
+  },
+  cta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.pill,
+  },
+  scoreCard: {
+    marginTop: spacing.xl,
+    gap: spacing.md,
+  },
+  scoreHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
-    marginBottom: spacing.sm,
   },
-  profileInfo: { flex: 1, gap: spacing.xs },
-  profileButton: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 1,
+  scoreTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  chipIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
-  logoutButton: {
+  statusChip: {
+    paddingVertical: 4,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+  },
+  scoreValue: {
     flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-end",
+    alignItems: "baseline",
+  },
+  scoreUnit: { marginLeft: spacing.xs },
+  segments: {
+    flexDirection: "row",
     gap: spacing.xs,
-    paddingVertical: spacing.sm,
-    marginBottom: spacing.md,
+  },
+  segment: {
+    flex: 1,
+    height: 8,
+    borderRadius: radius.pill,
   },
   hero: {
-    marginTop: spacing.md,
+    marginTop: spacing.lg,
   },
-  score: {
-    marginTop: layout.tileGap,
-  },
-  headline: {
-    marginTop: spacing.sm,
-  },
-  lead: {
-    marginTop: spacing.sm,
-    maxWidth: 520,
-  },
-  preview: {
+  sectionIntro: {
+    gap: spacing.xs,
     marginTop: spacing.xl,
+    marginBottom: spacing.sm,
   },
+  headline: { marginTop: spacing.xl },
+  lead: { marginTop: spacing.sm, maxWidth: 520 },
+  preview: { marginTop: spacing.xl },
 });

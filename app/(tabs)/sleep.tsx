@@ -29,7 +29,7 @@ import { refreshProps } from "../../src/data/resource";
 import type { SleepData } from "../../src/data/types";
 
 import { supabase } from "../../src/lib/supabase";
-import { useAnimatedKeyboardPadding } from "../../src/lib/Useanimatedkeyboardpadding"
+import { useAnimatedKeyboardPadding } from "../../src/lib/Useanimatedkeyboardpadding";
 import { withTimeout } from "../../src/lib/Withtimeout";
 import { useTheme } from "../../src/theme/ThemeProvider";
 import { layout } from "../../src/theme/spacing";
@@ -52,6 +52,17 @@ function localDateString(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function isValidLocalDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return (
+    parsed.getFullYear() === year &&
+    parsed.getMonth() === month - 1 &&
+    parsed.getDate() === day
+  );
 }
 
 function timeToMinutes(value: string) {
@@ -131,6 +142,8 @@ export default function SleepScreen() {
 
   const mounted = useRef(true);
   const loadId = useRef(0);
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -189,8 +202,9 @@ export default function SleepScreen() {
     Keyboard.dismiss();
     setErrorMessage(null);
 
-    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(sleepDate) &&
-      !Number.isNaN(new Date(`${sleepDate}T12:00:00`).getTime());
+    if (savingRef.current) return;
+
+    const validDate = isValidLocalDate(sleepDate);
     const calculated = calculateDuration(bedtime, wakeTime);
 
     if (!validDate) {
@@ -206,6 +220,7 @@ export default function SleepScreen() {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const user = await getSessionUser();
@@ -249,7 +264,8 @@ export default function SleepScreen() {
         "Could not save sleep. Confirm the SQL setup has been run and try again.",
       );
     } finally {
-      setSaving(false);
+      savingRef.current = false;
+      if (mounted.current) setSaving(false);
     }
   }, [bedtime, wakeTime, sleepDate, note, loadManualEntries, showToast]);
 
@@ -259,7 +275,8 @@ export default function SleepScreen() {
   }, []);
 
   const confirmDeleteSleep = useCallback(async () => {
-    if (!pendingDelete || deleting) return;
+    if (!pendingDelete || deletingRef.current) return;
+    deletingRef.current = true;
     setDeleting(true);
     setErrorMessage(null);
     try {
@@ -286,10 +303,13 @@ export default function SleepScreen() {
       console.error("Unable to delete sleep entry:", error);
       setErrorMessage("Could not delete this entry. Check your connection and the manual_sleep_logs DELETE policy.");
     } finally {
-      setPendingDelete(null);
-      setDeleting(false);
+      deletingRef.current = false;
+      if (mounted.current) {
+        setPendingDelete(null);
+        setDeleting(false);
+      }
     }
-  }, [pendingDelete, deleting, loadManualEntries, showToast]);
+  }, [pendingDelete, loadManualEntries, showToast]);
 
   // Props shared by both render paths below.
   const contentProps: Omit<SleepContentProps, "data"> = {
@@ -428,12 +448,52 @@ function SleepContent({
   // Sheet padding glides with the keyboard instead of jumping to its height.
   const sheetPadding = useAnimatedKeyboardPadding(insets.bottom + 16, 16);
   const target = data?.targetMin ?? TARGET_MIN;
-  const stages = data?.stages
+
+  // Manual sleep entries and Health Connect sessions are stored separately.
+  // Use whichever session has the most recent wake-up timestamp for the hero
+  // summary, so a newly saved manual entry updates the ring and both time tiles
+  // without allowing an older manual log to replace newer synced health data.
+  const latestManualEntry = useMemo(() => {
+    return manualEntries.reduce<ManualSleep | null>((latest, entry) => {
+      const entryWake = new Date(entry.wake_time).getTime();
+      if (!Number.isFinite(entryWake)) return latest;
+      if (!latest) return entry;
+      const latestWake = new Date(latest.wake_time).getTime();
+      return entryWake > latestWake ? entry : latest;
+    }, null);
+  }, [manualEntries]);
+
+  const syncedWakeTimestamp = data?.wakeTime
+    ? new Date(data.wakeTime).getTime()
+    : Number.NaN;
+  const manualWakeTimestamp = latestManualEntry
+    ? new Date(latestManualEntry.wake_time).getTime()
+    : Number.NaN;
+  const manualIsLatest =
+    latestManualEntry !== null &&
+    Number.isFinite(manualWakeTimestamp) &&
+    (!Number.isFinite(syncedWakeTimestamp) || manualWakeTimestamp > syncedWakeTimestamp);
+
+  const summaryData: SleepData | undefined = manualIsLatest && latestManualEntry
+    ? {
+        durationMin: Number(latestManualEntry.duration_min),
+        targetMin: target,
+        bedtime: latestManualEntry.bedtime,
+        wakeTime: latestManualEntry.wake_time,
+        // Manual logs do not contain a measured sleep score or stage breakdown.
+        week: data?.week,
+      }
+    : data;
+
+  const stages = summaryData?.stages
     ? [
-        { label: "Deep", minutes: data.stages.deepMin, color: brand.dark ? "#9FA8FF" : "#534AB7" },
-        { label: "REM", minutes: data.stages.remMin, color: brand.dark ? "#B7E6CB" : "#6FAD91" },
-        { label: "Light", minutes: data.stages.lightMin, color: brand.dark ? "#D6B47A" : "#A8CDB9" },
-      ]
+        { label: "Deep", minutes: summaryData.stages.deepMin, color: brand.dark ? "#9FA8FF" : "#534AB7" },
+        { label: "REM", minutes: summaryData.stages.remMin, color: brand.dark ? "#B7E6CB" : "#6FAD91" },
+        { label: "Light", minutes: summaryData.stages.lightMin, color: brand.dark ? "#D6B47A" : "#A8CDB9" },
+        ...(summaryData.stages.awakeMin !== undefined
+          ? [{ label: "Awake", minutes: summaryData.stages.awakeMin, color: brand.dark ? "#D5A0A0" : "#C97970" }]
+          : []),
+      ].filter((stage) => Number.isFinite(stage.minutes) && stage.minutes >= 0)
     : [];
 
   const closeForm = () => {
@@ -444,22 +504,22 @@ function SleepContent({
 
   return (
     <>
-      {data ? (
+      {summaryData ? (
         <>
           <RingHero
             rings={[
               {
                 label: "Time asleep",
-                value: formatDuration(data.durationMin),
+                value: formatDuration(summaryData.durationMin),
                 color: brand.dark ? "#9FA8FF" : "#534AB7",
-                progress: progressOf(data.durationMin, target),
+                progress: progressOf(summaryData.durationMin, target),
               },
-              ...(data.score !== undefined
+              ...(summaryData.score !== undefined
                 ? [{
                     label: "Sleep score",
-                    value: String(data.score),
+                    value: String(summaryData.score),
                     color: brand.dark ? "#B7E6CB" : "#6FAD91",
-                    progress: data.score / 100,
+                    progress: summaryData.score / 100,
                   }]
                 : []),
             ]}
@@ -473,7 +533,7 @@ function SleepContent({
                 size="small"
                 label="Bedtime"
                 accent={brand.dark ? "#9FA8FF" : "#534AB7"}
-                value={data.bedtime ? formatClock(data.bedtime) : "—"}
+                value={summaryData.bedtime ? formatClock(summaryData.bedtime) : "—"}
               />
             </View>
             <View style={styles.summaryCell}>
@@ -483,7 +543,7 @@ function SleepContent({
                 size="small"
                 label="Wake-up"
                 accent={brand.dark ? "#B7E6CB" : "#6FAD91"}
-                value={data.wakeTime ? formatClock(data.wakeTime) : "—"}
+                value={summaryData.wakeTime ? formatClock(summaryData.wakeTime) : "—"}
               />
             </View>
           </View>
@@ -500,6 +560,7 @@ function SleepContent({
         </View>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Add a sleep entry manually"
           onPress={() => setShowForm(true)}
           style={({ pressed }) => [
             styles.addButton,
@@ -548,6 +609,7 @@ function SleepContent({
 
               <Text style={[styles.fieldLabel, { color: brand.ink }]}>Sleep date</Text>
               <TextInput
+                accessibilityLabel="Sleep date"
                 value={sleepDate}
                 onChangeText={setSleepDate}
                 placeholder="YYYY-MM-DD"
@@ -560,6 +622,7 @@ function SleepContent({
                 <View style={styles.timeField}>
                   <Text style={[styles.fieldLabel, { color: brand.ink }]}>Bedtime (24h)</Text>
                   <TextInput
+                    accessibilityLabel="Bedtime in 24-hour format"
                     value={bedtime}
                     onChangeText={setBedtime}
                     placeholder="23:00"
@@ -572,6 +635,7 @@ function SleepContent({
                 <View style={styles.timeField}>
                   <Text style={[styles.fieldLabel, { color: brand.ink }]}>Wake-up (24h)</Text>
                   <TextInput
+                    accessibilityLabel="Wake-up time in 24-hour format"
                     value={wakeTime}
                     onChangeText={setWakeTime}
                     placeholder="07:00"
@@ -585,6 +649,7 @@ function SleepContent({
 
               <Text style={[styles.fieldLabel, { color: brand.ink }]}>Note (optional)</Text>
               <TextInput
+                accessibilityLabel="Optional sleep note"
                 value={note}
                 onChangeText={setNote}
                 placeholder="e.g. Woke up once during the night"
@@ -612,6 +677,8 @@ function SleepContent({
 
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={saving ? "Saving sleep entry" : "Save sleep entry"}
+                accessibilityState={{ disabled: saving, busy: saving }}
                 disabled={saving}
                 onPress={onSave}
                 style={({ pressed }) => [
@@ -634,11 +701,17 @@ function SleepContent({
       ) : null}
 
       {stages.some((stage) => stage.minutes > 0) ? (
-        <Section title="Sleep stages" description="Stages appear when your connected source provides them.">
+        <Section title="Sleep stages" description="Breakdown reported by your connected health source. Values are not estimated.">
           <View style={styles.stages}>
             {stages.map((stage) => (
               <View key={stage.label} style={styles.stageCell}>
-                <Metric tile size="small" label={stage.label} accent={stage.color} value={formatDuration(stage.minutes)} />
+                <Metric
+                  tile
+                  size="small"
+                  label={stage.label}
+                  accent={stage.color}
+                  value={formatDuration(stage.minutes)}
+                />
               </View>
             ))}
           </View>
@@ -677,7 +750,13 @@ function SleepContent({
                 </View>
                 <View style={styles.historyRight}>
                   <Text style={[styles.historyDuration, { color: brand.ink }]}>{formatDuration(Number(entry.duration_min))}</Text>
-                  <Pressable onPress={() => onDelete(entry)} accessibilityRole="button" accessibilityLabel={`Delete sleep entry from ${entry.sleep_date}`}>
+                  <Pressable
+                    onPress={() => onDelete(entry)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete sleep entry from ${entry.sleep_date}`}
+                    hitSlop={8}
+                    style={styles.smallAction}
+                  >
                     <Text style={[styles.deleteText, { color: brand.danger }]}>Delete</Text>
                   </Pressable>
                 </View>
@@ -770,8 +849,22 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   errorText: { fontSize: 12, lineHeight: 18, marginTop: 6 },
-  stages: { flexDirection: "row", gap: layout.tileGap },
-  stageCell: { flex: 1 },
+  stages: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: layout.tileGap,
+  },
+  stageCell: {
+    flexGrow: 1,
+    flexBasis: "45%",
+    minWidth: 0,
+  },
+  smallAction: {
+    minHeight: 44,
+    minWidth: 44,
+    justifyContent: "center",
+    alignItems: "flex-end",
+  },
   historyCard: { borderWidth: 1, borderRadius: 20, padding: 15 },
   historyHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
   historyTitle: { fontSize: 15, fontWeight: "700" },

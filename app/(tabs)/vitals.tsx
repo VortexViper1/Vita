@@ -72,6 +72,8 @@ function VitalsContent({ data }: { data: BodyData }) {
   const ink = dark ? "#F4F1E8" : "#10241D";
   const muted = dark ? "#A9B5AE" : "#607067";
   const border = dark ? "rgba(247,244,236,0.14)" : "rgba(24,61,50,0.14)";
+  const accent = dark ? "#B7E6CB" : "#183D32";
+  const gold = colors.amber ?? "#D6B47A";
 
   const history: HistoryEntry[] = [...(data.history ?? [])]
     .filter((entry) => Number.isFinite(entry.value) && entry.value > 0)
@@ -96,28 +98,29 @@ function VitalsContent({ data }: { data: BodyData }) {
   return (
     <>
       <View style={[styles.hero, { backgroundColor: panel, borderColor: border }]}>
-        <View style={styles.heroTop}>
-          <View style={styles.heroCopy}>
-            <Text style={[styles.eyebrow, { color: muted }]}>CURRENT WEIGHT</Text>
-            <View style={styles.weightLine}>
-              <Text style={[styles.weightValue, { color: ink }]}>
-                {data.weightKg !== undefined ? formatNumber(data.weightKg, 1) : "—"}
-              </Text>
-              {data.weightKg !== undefined ? <Text style={[styles.weightUnit, { color: muted }]}>kg</Text> : null}
-            </View>
-            <Text style={[styles.context, { color: muted }]}>{weightContext}</Text>
+        <View style={styles.heroCopy}>
+          <Text style={[styles.eyebrow, { color: muted }]}>YOUR BODY JOURNAL</Text>
+          <Text style={[styles.heroTitle, { color: ink }]}>Current weight</Text>
+          <View style={styles.weightLine}>
+            <Text style={[styles.weightValue, { color: ink }]}>
+              {data.weightKg !== undefined ? formatNumber(data.weightKg, 1) : "—"}
+            </Text>
+            {data.weightKg !== undefined ? <Text style={[styles.weightUnit, { color: muted }]}>kg</Text> : null}
           </View>
-          <View style={[styles.weightIcon, { backgroundColor: dark ? "rgba(183,230,203,0.12)" : "#EAF3EC" }]}>
-            <Text style={{ fontSize: 25, color: colors.blue }}>↗</Text>
-          </View>
+          <Text style={[styles.context, { color: muted }]}>{weightContext}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
           onPress={openBody}
-          style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.amber ?? "#D9822B", opacity: pressed ? 0.82 : 1 }]}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            { backgroundColor: accent, opacity: pressed ? 0.82 : 1 },
+          ]}
         >
-          <Text style={styles.primaryButtonText}>Manage weight & history</Text>
-          <Text style={styles.buttonArrow}>›</Text>
+          <Text style={[styles.primaryButtonText, { color: dark ? "#10241D" : "#F7F4EC" }]}>
+            Manage weight & history
+          </Text>
+          <Text style={[styles.buttonArrow, { color: dark ? "#10241D" : "#F7F4EC" }]}>›</Text>
         </Pressable>
       </View>
 
@@ -128,7 +131,7 @@ function VitalsContent({ data }: { data: BodyData }) {
             square
             size="small"
             label="Weight"
-            accent={colors.blue}
+            accent={dark ? "#9FA8FF" : "#534AB7"}
             value={data.weightKg !== undefined ? formatNumber(data.weightKg, 1) : undefined}
             unit={data.weightKg !== undefined ? "kg" : undefined}
             context={data.weightKg === undefined ? "No weight data" : "Latest recorded value"}
@@ -138,7 +141,7 @@ function VitalsContent({ data }: { data: BodyData }) {
             square
             size="small"
             label="Weekly change"
-            accent={weeklyChange === undefined ? colors.ringExercise : weeklyChange > 0 ? colors.amber : colors.ringStand}
+            accent={weeklyChange === undefined ? gold : weeklyChange > 0 ? gold : (dark ? "#B7E6CB" : "#6FAD91")}
             value={weeklyChange !== undefined ? `${weeklyChange > 0 ? "+" : weeklyChange < 0 ? "−" : ""}${formatNumber(Math.abs(weeklyChange), 1)}` : undefined}
             unit={weeklyChange !== undefined ? "kg" : undefined}
             context={weeklyChange === undefined ? "Needs 2+ recent entries" : "Newest minus oldest"}
@@ -148,7 +151,7 @@ function VitalsContent({ data }: { data: BodyData }) {
             square
             size="small"
             label="BMI"
-            accent={colors.ringExercise}
+            accent={dark ? "#B7E6CB" : "#6FAD91"}
             context="Add height to calculate"
           />
         </TileGrid>
@@ -160,7 +163,7 @@ function VitalsContent({ data }: { data: BodyData }) {
             <BarChart
               title="Weight (kg)"
               data={recentHistory.map((entry) => ({ date: formatShortDate(entry.date), value: entry.value }))}
-              color={colors.blue}
+              color={dark ? "#9FA8FF" : "#534AB7"}
               formatValue={(value) => `${formatNumber(value, 1)} kg`}
             />
           ) : (
@@ -172,7 +175,7 @@ function VitalsContent({ data }: { data: BodyData }) {
                   : EMPTY_DESCRIPTION}
               </Text>
               <Pressable accessibilityRole="button" onPress={openBody}>
-                <Text style={[styles.inlineLink, { color: colors.blue }]}>Add a weight entry →</Text>
+                <Text style={[styles.inlineLink, { color: accent }]}>Add a weight entry →</Text>
               </Pressable>
             </View>
           )}
@@ -200,18 +203,17 @@ function VitalsContent({ data }: { data: BodyData }) {
 }
 
 const styles = StyleSheet.create({
-  hero: { borderWidth: 1, borderRadius: 24, padding: 20, marginBottom: 8 },
-  heroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 14 },
-  heroCopy: { flex: 1, gap: 5 },
-  eyebrow: { fontSize: 10, fontWeight: "800", letterSpacing: 1.6 },
+  hero: { borderWidth: 1, borderRadius: 22, padding: 18, marginBottom: 8, gap: 16 },
+  heroCopy: { gap: 6 },
+  eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 1.5 },
+  heroTitle: { fontSize: 20, fontWeight: "700", letterSpacing: -0.4 },
   weightLine: { flexDirection: "row", alignItems: "baseline", gap: 7 },
-  weightValue: { fontSize: 42, fontWeight: "800", letterSpacing: -1.8 },
+  weightValue: { fontSize: 42, fontWeight: "700", letterSpacing: -1.5 },
   weightUnit: { fontSize: 15, fontWeight: "700" },
-  context: { fontSize: 12, lineHeight: 18 },
-  weightIcon: { width: 54, height: 54, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  primaryButton: { minHeight: 46, borderRadius: 14, paddingHorizontal: 15, marginTop: 18, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  primaryButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-  buttonArrow: { color: "#FFFFFF", fontSize: 24, lineHeight: 26 },
+  context: { fontSize: 13, lineHeight: 19 },
+  primaryButton: { minHeight: 46, borderRadius: 14, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  primaryButtonText: { fontSize: 13, fontWeight: "700" },
+  buttonArrow: { fontSize: 24, lineHeight: 26 },
   emptyTrend: { paddingVertical: 8, gap: 8 },
   emptyTitle: { fontSize: 16, fontWeight: "800" },
   emptyText: { fontSize: 12, lineHeight: 18 },

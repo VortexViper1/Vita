@@ -1,4 +1,3 @@
-
 import React, { useCallback, useState } from "react";
 
 import {
@@ -16,17 +15,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTransitionNavigate } from "./Transitionprovider";
 import { useTheme } from "../../theme/ThemeProvider";
-import {
-  borderWidth,
-  layout,
-  radius,
-  spacing,
-} from "../../theme/spacing";
+import { borderWidth, radius, spacing } from "../../theme/spacing";
 import { Text } from "../ui/Text";
 import AppDrawer from "./AppDrawer";
 import { NavRow } from "./NavRow";
 
 import {
+  coreItems,
+  dailyItems,
   isNavItemActive,
   navSections,
   overviewItem,
@@ -42,6 +38,11 @@ const TABLET_RAIL_WIDTH = 72;
 const CONTENT_MAX_WIDTH = 1400;
 const RAIL_BUTTON_SIZE = 48;
 
+const NAV_BUTTON_SIZE = 48;
+const NAV_PADDING = 8;
+const NAV_BOTTOM_GAP = 12;
+const NAV_MAX_WIDTH = 380;
+
 /**
  * Icon-only rail destinations.
  * Items that should only be reached through the drawer are excluded.
@@ -51,13 +52,19 @@ const TABLET_ITEMS: NavItem[] = [
   ...navSections.flatMap((section) => section.items),
 ].filter((item) => item.highlight !== false);
 
+/** Phone floating nav: four primary destinations + "More" (opens the drawer). */
+const PHONE_ITEMS: NavItem[] = [
+  overviewItem,
+  coreItems.find((item) => item.label === "Activity"),
+  dailyItems.find((item) => item.label === "Sleep"),
+  coreItems.find((item) => item.label === "Nutrition"),
+].filter((item): item is NavItem => item !== undefined);
+
 interface ResponsiveShellProps {
   children: React.ReactNode;
 }
 
-export function ResponsiveShell({
-  children,
-}: ResponsiveShellProps) {
+export function ResponsiveShell({ children }: ResponsiveShellProps) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const pathname = usePathname();
@@ -68,9 +75,7 @@ export function ResponsiveShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isDesktop = width >= DESKTOP_MIN_WIDTH;
-  const isTablet =
-    width >= TABLET_MIN_WIDTH &&
-    width < DESKTOP_MIN_WIDTH;
+  const isTablet = width >= TABLET_MIN_WIDTH && width < DESKTOP_MIN_WIDTH;
 
   const navigate = useCallback(
     (route: Href) => {
@@ -83,21 +88,11 @@ export function ResponsiveShell({
 
   if (isDesktop) {
     return (
-      <View
-        style={[
-          styles.shell,
-          { backgroundColor: colors.background },
-        ]}
-      >
-        <DesktopRail
-          pathname={pathname}
-          onNavigate={navigate}
-        />
+      <View style={[styles.shell, { backgroundColor: colors.background }]}>
+        <DesktopRail pathname={pathname} onNavigate={navigate} />
 
         <View style={styles.desktopContent}>
-          <View style={styles.desktopColumn}>
-            {children}
-          </View>
+          <View style={styles.desktopColumn}>{children}</View>
         </View>
       </View>
     );
@@ -105,12 +100,7 @@ export function ResponsiveShell({
 
   if (isTablet) {
     return (
-      <View
-        style={[
-          styles.shell,
-          { backgroundColor: colors.background },
-        ]}
-      >
+      <View style={[styles.shell, { backgroundColor: colors.background }]}>
         <TabletRail
           pathname={pathname}
           isMenuOpen={drawerOpen}
@@ -118,9 +108,7 @@ export function ResponsiveShell({
           onNavigate={navigate}
         />
 
-        <View style={styles.tabletContent}>
-          {children}
-        </View>
+        <View style={styles.tabletContent}>{children}</View>
 
         <AppDrawer
           visible={drawerOpen}
@@ -130,8 +118,127 @@ export function ResponsiveShell({
     );
   }
 
-  // Phone screens use their existing AppHeader and AppDrawer.
-  return <>{children}</>;
+  return (
+    <PhoneShell
+      pathname={pathname}
+      drawerOpen={drawerOpen}
+      onOpenMenu={() => setDrawerOpen(true)}
+      onCloseMenu={() => setDrawerOpen(false)}
+      onNavigate={navigate}
+    >
+      {children}
+    </PhoneShell>
+  );
+}
+
+// ========================================
+// PHONE SHELL + FLOATING NAV
+// ========================================
+
+interface PhoneShellProps {
+  children: React.ReactNode;
+  pathname: string;
+  drawerOpen: boolean;
+  onOpenMenu: () => void;
+  onCloseMenu: () => void;
+  onNavigate: (route: Href) => void;
+}
+
+function PhoneShell({
+  children,
+  pathname,
+  drawerOpen,
+  onOpenMenu,
+  onCloseMenu,
+  onNavigate,
+}: PhoneShellProps) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  // Reserve the band the floating pill sits in so content never hides behind it.
+  const reserved =
+    NAV_BUTTON_SIZE +
+    NAV_PADDING * 2 +
+    NAV_BOTTOM_GAP * 2 +
+    insets.bottom;
+
+  return (
+    <View style={[styles.flex, { backgroundColor: colors.background }]}>
+      <View style={[styles.flex, { paddingBottom: reserved }]}>
+        {children}
+      </View>
+
+      <View
+        pointerEvents="box-none"
+        style={[styles.navWrap, { bottom: insets.bottom + NAV_BOTTOM_GAP }]}
+      >
+        <View
+          style={[
+            styles.navPill,
+            {
+              backgroundColor: colors.glassFillStrong,
+              borderColor: colors.glassBorder,
+            },
+          ]}
+        >
+          {PHONE_ITEMS.map((item) => (
+            <PillButton
+              key={item.label}
+              icon={item.icon}
+              label={item.label}
+              active={isNavItemActive(item, pathname)}
+              onPress={() => onNavigate(item.route)}
+            />
+          ))}
+
+          <PillButton
+            icon="ellipsis-horizontal"
+            label="More"
+            active={drawerOpen}
+            onPress={onOpenMenu}
+          />
+        </View>
+      </View>
+
+      <AppDrawer visible={drawerOpen} onClose={onCloseMenu} />
+    </View>
+  );
+}
+
+interface PillButtonProps {
+  icon: NavItem["icon"];
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}
+
+function PillButton({ icon, label, active, onPress }: PillButtonProps) {
+  const { colors } = useTheme();
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [
+        styles.pillButton,
+        {
+          backgroundColor: active
+            ? colors.primary
+            : pressed
+              ? colors.glassGradientStart
+              : "transparent",
+        },
+      ]}
+    >
+      <Ionicons
+        name={icon}
+        size={22}
+        color={active ? colors.background : colors.textMuted}
+      />
+    </Pressable>
+  );
 }
 
 // ========================================
@@ -143,10 +250,7 @@ interface DesktopRailProps {
   onNavigate: (route: Href) => void;
 }
 
-function DesktopRail({
-  pathname,
-  onNavigate,
-}: DesktopRailProps) {
+function DesktopRail({ pathname, onNavigate }: DesktopRailProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -155,7 +259,7 @@ function DesktopRail({
       style={[
         styles.desktopRail,
         {
-          borderRightColor: colors.border,
+          borderRightColor: colors.glassBorder,
           backgroundColor: colors.backgroundRaised,
         },
       ]}
@@ -172,29 +276,19 @@ function DesktopRail({
         <View style={styles.brand}>
           <Text variant="heading2">Vita</Text>
 
-          <Text
-            variant="label"
-            tone="muted"
-            style={styles.tagline}
-          >
+          <Text variant="label" tone="muted" style={styles.tagline}>
             A daily record
           </Text>
         </View>
 
         <NavRow
           item={overviewItem}
-          active={isNavItemActive(
-            overviewItem,
-            pathname,
-          )}
+          active={isNavItemActive(overviewItem, pathname)}
           onPress={onNavigate}
         />
 
         {navSections.map((section) => (
-          <View
-            key={section.title}
-            style={styles.group}
-          >
+          <View key={section.title} style={styles.group}>
             <Text
               variant="label"
               tone="muted"
@@ -208,10 +302,7 @@ function DesktopRail({
               <NavRow
                 key={item.label}
                 item={item}
-                active={isNavItemActive(
-                  item,
-                  pathname,
-                )}
+                active={isNavItemActive(item, pathname)}
                 onPress={onNavigate}
               />
             ))}
@@ -223,17 +314,14 @@ function DesktopRail({
         style={[
           styles.railBottom,
           {
-            borderTopColor: colors.border,
+            borderTopColor: colors.line,
             paddingBottom: insets.bottom + spacing.lg,
           },
         ]}
       >
         <NavRow
           item={settingsItem}
-          active={isNavItemActive(
-            settingsItem,
-            pathname,
-          )}
+          active={isNavItemActive(settingsItem, pathname)}
           onPress={onNavigate}
         />
       </View>
@@ -266,7 +354,7 @@ function TabletRail({
       style={[
         styles.tabletRail,
         {
-          borderRightColor: colors.border,
+          borderRightColor: colors.glassBorder,
           backgroundColor: colors.backgroundRaised,
           paddingTop: insets.top + spacing.lg,
           paddingBottom: insets.bottom + spacing.lg,
@@ -280,16 +368,10 @@ function TabletRail({
         accessibilityState={{ expanded: isMenuOpen }}
         style={({ pressed }) => [
           styles.railButton,
-          pressed && {
-            backgroundColor: colors.surfaceMuted,
-          },
+          pressed && { backgroundColor: colors.surfaceMuted },
         ]}
       >
-        <Ionicons
-          name="menu-outline"
-          size={24}
-          color={colors.text}
-        />
+        <Ionicons name="menu-outline" size={24} color={colors.text} />
       </Pressable>
 
       <ScrollView
@@ -301,10 +383,7 @@ function TabletRail({
           <RailIconButton
             key={item.label}
             item={item}
-            active={isNavItemActive(
-              item,
-              pathname,
-            )}
+            active={isNavItemActive(item, pathname)}
             onPress={onNavigate}
           />
         ))}
@@ -312,10 +391,7 @@ function TabletRail({
 
       <RailIconButton
         item={settingsItem}
-        active={isNavItemActive(
-          settingsItem,
-          pathname,
-        )}
+        active={isNavItemActive(settingsItem, pathname)}
         onPress={onNavigate}
       />
     </View>
@@ -332,11 +408,7 @@ interface RailIconButtonProps {
   onPress: (route: Href) => void;
 }
 
-function RailIconButton({
-  item,
-  active,
-  onPress,
-}: RailIconButtonProps) {
+function RailIconButton({ item, active, onPress }: RailIconButtonProps) {
   const { colors } = useTheme();
 
   return (
@@ -351,7 +423,7 @@ function RailIconButton({
           backgroundColor: pressed
             ? colors.surfaceMuted
             : active
-              ? colors.surfaceAlt
+              ? colors.primary
               : "transparent",
         },
       ]}
@@ -359,11 +431,7 @@ function RailIconButton({
       <Ionicons
         name={item.icon}
         size={22}
-        color={
-          active
-            ? colors.primary
-            : colors.textSecondary
-        }
+        color={active ? colors.background : colors.textSecondary}
       />
     </Pressable>
   );
@@ -449,7 +517,38 @@ const styles = StyleSheet.create({
   railButton: {
     width: RAIL_BUTTON_SIZE,
     height: RAIL_BUTTON_SIZE,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  navWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+
+  navPill: {
+    width: "88%",
+    maxWidth: NAV_MAX_WIDTH,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: NAV_PADDING,
+    borderRadius: radius.pill,
+    borderWidth: borderWidth.thin,
+    elevation: 8,
+    shadowColor: "#000000",
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+  },
+
+  pillButton: {
+    width: NAV_BUTTON_SIZE,
+    height: NAV_BUTTON_SIZE,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
