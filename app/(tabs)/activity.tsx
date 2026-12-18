@@ -1,5 +1,17 @@
 import React from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import {
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import Animated, {
+  FadeInDown,
+  FadeInRight,
+  LinearTransition,
+  ReduceMotion,
+} from "react-native-reanimated";
+import { supabase } from "../../src/lib/supabase";
 
 import { TabScreen } from "../../src/components/navigation/TabScreen";
 import { RingHero } from "../../src/components/ui/Ringhero";
@@ -30,7 +42,7 @@ import { layout } from "../../src/theme/spacing";
 const ENERGY_GOAL_KCAL = 500;
 const WORKOUT_GOAL_MIN = 30;
 
-// Same image structure used in the working Progress screen
+// Same image structure used in the working Progress screen.
 const SUGGESTIONS = [
   {
     title: "Strength",
@@ -55,6 +67,13 @@ const SUGGESTIONS = [
   },
 ];
 
+const sectionMotion = (delay: number) =>
+  FadeInDown.delay(delay)
+    .duration(560)
+    .springify()
+    .damping(19)
+    .reduceMotion(ReduceMotion.System);
+
 export default function ActivityScreen() {
   const activity = useActivity();
 
@@ -75,19 +94,82 @@ export default function ActivityScreen() {
 function ActivityContent({ data }: { data: ActivityData }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
+  const [heightCm, setHeightCm] = React.useState<number | null>(null);
+
+  // Reload the saved height whenever the Activity tab comes back into focus.
+  // This also picks up height edits or deletion made on the Body screen.
+  useFocusEffect(
+    React.useCallback(() => {
+      let active = true;
+
+      async function loadHeight() {
+        try {
+          const { data: sessionData, error: sessionError } =
+            await supabase.auth.getSession();
+
+          if (sessionError) throw sessionError;
+
+          const user = sessionData.session?.user;
+          if (!user) {
+            if (active) setHeightCm(null);
+            return;
+          }
+
+          const { data: profile, error } = await supabase
+            .from("profiles")
+            .select("height_cm")
+            .eq("id", user.id)
+            .maybeSingle();
+
+          if (error) throw error;
+
+          if (active) {
+            setHeightCm(
+              profile?.height_cm != null &&
+                Number.isFinite(Number(profile.height_cm))
+                ? Number(profile.height_cm)
+                : null,
+            );
+          }
+        } catch (error) {
+          console.error("Activity screen: height loading failed:", error);
+        }
+      }
+
+      void loadHeight();
+
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   const stackSize =
-    Math.min(width, layout.maxContentWidth) -
-    layout.screenPadding * 2;
+    Math.min(width, layout.maxContentWidth) - layout.screenPadding * 2;
 
   const workouts = data.workouts ?? [];
 
   const workoutMin = workouts.reduce(
-    (sum, w) => sum + w.durationMin,
-    0
+    (sum, workout) => sum + workout.durationMin,
+    0,
   );
 
   const kcal = data.activeKcal ?? 0;
+
+  // Prefer a real device distance when it contains a positive reading.
+  // If the device reports zero or no distance, estimate from steps and saved height.
+  const deviceDistanceKm = Number(data.distanceKm);
+  const hasDeviceDistance =
+    Number.isFinite(deviceDistanceKm) && deviceDistanceKm > 0;
+
+  const estimatedDistanceKm =
+    heightCm !== null && heightCm > 0 && data.steps > 0
+      ? (data.steps * heightCm * 0.415) / 100000
+      : undefined;
+
+  const finalDistanceKm = hasDeviceDistance
+    ? deviceDistanceKm
+    : estimatedDistanceKm;
 
   /*
    * If workouts exist:
@@ -98,42 +180,52 @@ function ActivityContent({ data }: { data: ActivityData }) {
    */
   const stackItems =
     workouts.length > 0
-      ? workouts.map((w) => ({
-          title: w.name,
-          subtitle: `${formatClock(w.startedAt)} · ${formatDuration(
-            w.durationMin
+      ? workouts.map((workout) => ({
+          title: workout.name,
+          subtitle: `${formatClock(workout.startedAt)} · ${formatDuration(
+            workout.durationMin,
           )}`,
         }))
       : SUGGESTIONS;
 
   return (
     <>
-      <RingHero
-        rings={[
-          {
-            label: "Steps",
-            value: `${formatNumber(data.steps)} / ${formatNumber(
-              data.stepGoal
-            )}`,
-            color: colors.ringMove,
-            progress: progressOf(data.steps, data.stepGoal),
-          },
-          {
-            label: "Active energy",
-            value: `${formatNumber(kcal)} kcal`,
-            color: colors.ringExercise,
-            progress: progressOf(kcal, ENERGY_GOAL_KCAL),
-          },
-          {
-            label: "Workouts",
-            value: formatDuration(workoutMin),
-            color: colors.ringStand,
-            progress: progressOf(workoutMin, WORKOUT_GOAL_MIN),
-          },
-        ]}
-      />
+      <Animated.View
+        entering={sectionMotion(0)}
+        layout={LinearTransition.springify().damping(20)}
+        style={styles.heroMotion}
+      >
+        <RingHero
+          rings={[
+            {
+              label: "Steps",
+              value: `${formatNumber(data.steps)} / ${formatNumber(
+                data.stepGoal,
+              )}`,
+              color: colors.ringMove,
+              progress: progressOf(data.steps, data.stepGoal),
+            },
+            {
+              label: "Active energy",
+              value: `${formatNumber(kcal)} kcal`,
+              color: colors.ringExercise,
+              progress: progressOf(kcal, ENERGY_GOAL_KCAL),
+            },
+            {
+              label: "Workouts",
+              value: formatDuration(workoutMin),
+              color: colors.ringStand,
+              progress: progressOf(workoutMin, WORKOUT_GOAL_MIN),
+            },
+          ]}
+        />
+      </Animated.View>
 
-      <View style={styles.grid}>
+      <Animated.View
+        entering={sectionMotion(110)}
+        layout={LinearTransition.springify().damping(20)}
+        style={styles.grid}
+      >
         <View style={styles.cell}>
           <Metric
             tile
@@ -142,98 +234,113 @@ function ActivityContent({ data }: { data: ActivityData }) {
             label="Distance"
             accent={colors.ringMove}
             value={
-              data.distanceKm !== undefined
-                ? formatNumber(data.distanceKm, 1)
+              finalDistanceKm !== undefined
+                ? formatNumber(finalDistanceKm, 2)
                 : undefined
             }
-            unit={data.distanceKm !== undefined ? "km" : undefined}
-          />
-        </View>
-
-        <View style={styles.cell}>
-          <Metric
-            tile
-            square
-            size="small"
-            label="Active energy"
-            accent={colors.ringExercise}
-            value={
-              data.activeKcal !== undefined
-                ? formatNumber(data.activeKcal)
-                : undefined
+            unit={finalDistanceKm !== undefined ? "km" : undefined}
+            context={
+              hasDeviceDistance
+                ? "From your device"
+                : estimatedDistanceKm !== undefined
+                  ? "Estimated from steps & height"
+                  : heightCm === null
+                    ? "Add height to estimate"
+                    : "No distance data"
             }
-            unit={data.activeKcal !== undefined ? "kcal" : undefined}
           />
         </View>
-      </View>
+      </Animated.View>
 
-      <Section
-        title={workouts.length > 0 ? "Today's workouts" : "Discover"}
-        description="Tap the stack to flip through."
+      <Animated.View
+        entering={sectionMotion(210)}
+        layout={LinearTransition.springify().damping(20)}
       >
-        <PhotoStack
-          size={stackSize}
-          items={stackItems}
-        />
-      </Section>
+        <Section
+          title={workouts.length > 0 ? "Today's workouts" : "Discover"}
+          description="Tap the stack to flip through."
+        >
+          <PhotoStack size={stackSize} items={stackItems} />
+        </Section>
+      </Animated.View>
 
       {data.week && data.week.length > 0 ? (
-        <Section
-          title="Last 7 days"
-          description={`Line marks your ${formatNumber(
-            data.stepGoal
-          )} step goal`}
+        <Animated.View
+          entering={sectionMotion(310)}
+          layout={LinearTransition.springify().damping(20)}
         >
-          <Card>
-            <BarChart
-              title="Steps over the last 7 days"
-              data={data.week}
-              goal={data.stepGoal}
-              color={colors.ringMove}
-              formatValue={(value) =>
-                `${formatNumber(value)} steps`
-              }
-            />
-          </Card>
-        </Section>
+          <Section
+            title="Last 7 days"
+            description={`Line marks your ${formatNumber(
+              data.stepGoal,
+            )} step goal`}
+          >
+            <Card>
+              <BarChart
+                title="Steps over the last 7 days"
+                data={data.week}
+                goal={data.stepGoal}
+                color={colors.ringMove}
+                formatValue={(value) => `${formatNumber(value)} steps`}
+              />
+            </Card>
+          </Section>
+        </Animated.View>
       ) : null}
 
       {data.workouts ? (
-        <Section title="Workouts">
-          {workouts.length === 0 ? (
-            <Text tone="secondary">
-              No workouts recorded today.
-            </Text>
-          ) : (
-            <Card>
-              {workouts.map((workout, index) => (
-                <ListRow
-                  key={workout.id}
-                  label={workout.name}
-                  description={`${formatClock(
-                    workout.startedAt
-                  )} · ${formatDuration(
-                    workout.durationMin
-                  )}`}
-                  value={
-                    workout.activeKcal !== undefined
-                      ? `${formatNumber(
-                          workout.activeKcal
-                        )} kcal`
-                      : undefined
-                  }
-                  last={index === workouts.length - 1}
-                />
-              ))}
-            </Card>
-          )}
-        </Section>
+        <Animated.View
+          entering={sectionMotion(410)}
+          layout={LinearTransition.springify().damping(20)}
+        >
+          <Section title="Workouts">
+            {workouts.length === 0 ? (
+              <Animated.View
+                entering={FadeInDown.duration(380).reduceMotion(
+                  ReduceMotion.System,
+                )}
+              >
+                <Text tone="secondary">No workouts recorded today.</Text>
+              </Animated.View>
+            ) : (
+              <Card>
+                {workouts.map((workout, index) => (
+                  <Animated.View
+                    key={workout.id}
+                    entering={FadeInRight.delay(index * 65)
+                      .duration(420)
+                      .springify()
+                      .damping(20)
+                      .reduceMotion(ReduceMotion.System)}
+                    layout={LinearTransition.springify().damping(20)}
+                  >
+                    <ListRow
+                      label={workout.name}
+                      description={`${formatClock(
+                        workout.startedAt,
+                      )} · ${formatDuration(workout.durationMin)}`}
+                      value={
+                        workout.activeKcal !== undefined
+                          ? `${formatNumber(workout.activeKcal)} kcal`
+                          : undefined
+                      }
+                      last={index === workouts.length - 1}
+                    />
+                  </Animated.View>
+                ))}
+              </Card>
+            )}
+          </Section>
+        </Animated.View>
       ) : null}
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  heroMotion: {
+    width: "100%",
+  },
   grid: {
     flexDirection: "row",
     alignItems: "flex-start",

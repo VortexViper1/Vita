@@ -541,7 +541,7 @@ export function AnimatedSplash({
     <Animated.View
       collapsable={false}
       accessible
-      accessibilityLabel="Vita is loading"
+      accessibilityLabel="Anthrop is loading"
       onLayout={() => {
         if (shownRef.current) return;
         shownRef.current = true;
@@ -562,7 +562,7 @@ export function AnimatedSplash({
 
         <Animated.View style={nameStyle}>
           <Text variant="display" style={styles.name}>
-            Vita
+            Anthrop
           </Text>
         </Animated.View>
 

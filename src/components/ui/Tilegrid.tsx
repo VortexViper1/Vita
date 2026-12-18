@@ -1,8 +1,21 @@
 
 import React from "react";
 import { StyleSheet, View } from "react-native";
+import Animated, {
+  FadeInDown,
+  LinearTransition,
+  useReducedMotion,
+} from "react-native-reanimated";
 
 import { layout } from "../../theme/spacing";
+
+const ROW_SPRING = {
+  damping: 20,
+  stiffness: 150,
+  mass: 0.8,
+};
+
+const AnimatedView = Animated.createAnimatedComponent(View);
 
 /**
  * Two-column metric grid.
@@ -15,6 +28,8 @@ export function TileGrid({
 }: {
   children: React.ReactNode;
 }) {
+  const reduceMotion = useReducedMotion();
+
   const items = React.Children.toArray(children);
 
   if (items.length === 0) {
@@ -30,7 +45,27 @@ export function TileGrid({
   return (
     <View style={styles.grid}>
       {rows.map((pair, rowIndex) => (
-        <View key={`row-${rowIndex}`} style={styles.row}>
+        <AnimatedView
+          key={`row-${rowIndex}`}
+          entering={
+            reduceMotion
+              ? undefined
+              : FadeInDown
+                  .delay(Math.min(rowIndex * 75, 375))
+                  .duration(480)
+                  .springify()
+                  .damping(ROW_SPRING.damping)
+                  .stiffness(ROW_SPRING.stiffness)
+          }
+          layout={
+            reduceMotion
+              ? undefined
+              : LinearTransition.springify()
+                  .damping(ROW_SPRING.damping)
+                  .stiffness(ROW_SPRING.stiffness)
+          }
+          style={styles.row}
+        >
           {pair.map((item, columnIndex) => (
             <View
               key={`tile-${rowIndex}-${columnIndex}`}
@@ -49,7 +84,7 @@ export function TileGrid({
               importantForAccessibility="no-hide-descendants"
             />
           ) : null}
-        </View>
+        </AnimatedView>
       ))}
     </View>
   );

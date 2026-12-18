@@ -4,6 +4,7 @@
 
 import * as HealthKit from "@appeeky/expo-healthkit";
 import { supabase } from "../lib/supabase";
+import { upsertDeviceHealthMetrics } from "./dailyHealthMetrics";
 import type {
   ActivityData,
   BodyData,
@@ -20,6 +21,7 @@ export interface HealthDataSource {
   getHydration?: () => Promise<HydrationData>;
   getSleep?: () => Promise<SleepData>;
   getBody?: () => Promise<BodyData>;
+  syncDeviceMetricsToStaging?: () => Promise<void>;
 }
 
 const GOALS = { steps: 10000, waterMl: 2500, sleepMin: 480 } as const;
@@ -215,6 +217,7 @@ async function getActivity(): Promise<ActivityData> {
     };
   }));
 
+
   return {
     steps: stepsCount,
     stepGoal: GOALS.steps,
@@ -262,6 +265,7 @@ async function getHydration(): Promise<HydrationData> {
     const date = String(row.log_date);
     manualByDate.set(date, (manualByDate.get(date) ?? 0) + num(row.amount_ml));
   }
+
 
   return {
     intakeMl: Math.round(healthToday + manualTodayMl),
@@ -333,6 +337,18 @@ async function getSleep(): Promise<SleepData> {
   const lightMin = Math.round(mergedDurationMs(asleep.filter((row) => row.stage === "core")) / 60000);
   const hasStageData = deepMin > 0 || remMin > 0 || lightMin > 0;
   const awakeMin = Math.round(mergedDurationMs(samples.filter((row) => row.stage === "awake")) / 60000);
+
+  const sleepWeek = await Promise.all(Array.from({ length: 7 }, async (_, index) => {
+    const dayStart = daysAgo(6 - index);
+    const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1);
+    const dayRecords = await categorySamples(HealthKit.CategoryType.sleepAnalysis, dayStart, dayEnd, 1000);
+    const dayIntervals: SleepInterval[] = dayRecords.map((record: any) => ({
+      start: new Date(record.startDate ?? record.startDateTime ?? record.start).getTime(),
+      end: new Date(record.endDate ?? record.endDateTime ?? record.end).getTime(),
+      stage: classifySleepValue(record.value ?? record.categoryValue ?? record.sleepAnalysisValue),
+    })).filter((row) => Number.isFinite(row.start) && Number.isFinite(row.end) && row.end > row.start && ["unspecified", "core", "deep", "rem"].includes(row.stage));
+    return { metric_date: localDate(dayStart), sleep_minutes: Math.round(mergedDurationMs(dayIntervals) / 60000) };
+  }));
 
   return {
     durationMin,
@@ -476,6 +492,7 @@ async function getNutrition(): Promise<NutritionData> {
     return { date: localDate(from), value: Math.round(healthValue + (manualCaloriesByDate.get(localDate(from)) ?? 0)) };
   }));
 
+
   return {
     calories: healthCalories + manual.calories,
     proteinG: healthProtein + manual.proteinG,
@@ -497,6 +514,82 @@ async function getDailyScore(): Promise<DailyScore> {
   return { value: Math.round((goalsComplete / goals.length) * 100), goalsComplete, goalsTotal: goals.length };
 }
 
+
+/**
+ * Collects the already-computed daily summaries and stages them in one batch.
+ * Resource loaders above are read-only; only this coordinator writes staging data.
+ */
+async function syncDeviceMetricsToStaging(): Promise<void> {
+  const [activity, hydration, sleep, body, nutrition] = await Promise.all([
+    getActivity(),
+    getHydration(),
+    getSleep(),
+    getBody(),
+    getNutrition(),
+  ]);
+
+  const byDate = new Map<string, Record<string, unknown>>();
+  const rowFor = (metricDate: string) => {
+    const existing = byDate.get(metricDate) ?? { metric_date: metricDate };
+    byDate.set(metricDate, existing);
+    return existing;
+  };
+  const putPositive = (row: Record<string, unknown>, key: string, value: unknown) => {
+    const parsed = Number(value);
+    // A missing permission/provider result commonly appears as zero. Do not
+    // replace a previously staged valid value with that ambiguous zero.
+    if (Number.isFinite(parsed) && parsed > 0) row[key] = parsed;
+  };
+
+  for (const item of (activity as any).week ?? []) {
+    putPositive(rowFor(String(item.date)), "steps", item.value);
+  }
+  const today = localDate(new Date());
+  const todayActivity = rowFor(today);
+  putPositive(todayActivity, "steps", (activity as any).steps);
+  putPositive(todayActivity, "distance_km", (activity as any).distanceKm);
+  putPositive(todayActivity, "active_kcal", (activity as any).activeKcal);
+
+  for (const item of (hydration as any).week ?? []) {
+    putPositive(rowFor(String(item.date)), "water_ml", item.value);
+  }
+  putPositive(rowFor(today), "water_ml", (hydration as any).intakeMl);
+
+  for (const item of (body as any).history ?? []) {
+    putPositive(rowFor(String(item.date)), "weight_kg", item.value);
+  }
+
+  const sleepDate = (sleep as any).bedtime
+    ? localDate(new Date((sleep as any).bedtime))
+    : today;
+  const sleepMinutes = Number((sleep as any).durationMin);
+  if (Number.isFinite(sleepMinutes) && sleepMinutes > 0) {
+    rowFor(sleepDate).sleep_minutes = Math.round(sleepMinutes);
+  }
+
+  for (const item of (nutrition as any).week ?? []) {
+    putPositive(rowFor(String(item.date)), "calories_kcal", item.value);
+  }
+  const todayNutrition = rowFor(today);
+  putPositive(todayNutrition, "calories_kcal", (nutrition as any).calories);
+  putPositive(todayNutrition, "protein_g", (nutrition as any).proteinG);
+  putPositive(todayNutrition, "carbs_g", (nutrition as any).carbsG);
+  putPositive(todayNutrition, "fat_g", (nutrition as any).fatG);
+
+  const metrics = [...byDate.entries()]
+    .filter(([, row]) => Object.keys(row).some((key) => key !== "metric_date"))
+    .map(([, row]) => ({ ...row, source: "healthkit" as const }));
+
+  await upsertDeviceHealthMetrics(metrics as any);
+
+  // Once completed sleep is available, immediately patch that night's sleep
+  // field in the final daily table without replacing its other metrics.
+  if (sleepMinutes > 0) {
+    const { error } = await supabase.rpc("apply_staged_sleep_metric", { d: sleepDate });
+    if (error) throw error;
+  }
+}
+
 export const healthDataSource: HealthDataSource = {
   getDailyScore,
   getActivity,
@@ -504,6 +597,7 @@ export const healthDataSource: HealthDataSource = {
   getHydration,
   getSleep,
   getBody,
+  syncDeviceMetricsToStaging,
 };
 function estimateWalkingCalories(
   weightKg: number | undefined,

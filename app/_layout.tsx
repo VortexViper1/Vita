@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import * as Notifications from "expo-notifications";
 import type { Session } from "@supabase/supabase-js";
 
 import { supabase } from "../src/lib/supabase";
 import { ThemeProvider } from "../src/theme/ThemeProvider";
 import { TransitionProvider } from "../src/components/navigation/Transitionprovider";
 import { SplashGate } from "../src/components/splash/Splashgate";
-
-// Note: SplashScreen.preventAutoHideAsync / setOptions / hideAsync now live in
-// SplashGate, which hides the native splash once the animated one is on screen.
+import { HealthSyncCoordinator } from "../src/data/HealthSyncCoordinator";
+import { recordReminderOpened } from "../src/data/goalReminderFeedback";
 
 function AuthGate() {
   const router = useRouter();
@@ -18,6 +19,10 @@ function AuthGate() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Prevent recording the same notification response twice.
+  const handledResponses = useRef(new Set<string>());
+
+  // Restore authentication session.
   useEffect(() => {
     let alive = true;
 
@@ -73,6 +78,63 @@ function AuthGate() {
     };
   }, []);
 
+  // Track adaptive reminder delivery and user interactions.
+  useEffect(() => {
+    const userId = session?.user?.id;
+    if (!userId) return;
+
+    let active = true;
+
+    const handleResponse = (
+      response: Notifications.NotificationResponse
+    ) => {
+      const notification = response.notification;
+      const identifier = notification.request.identifier;
+
+      if (handledResponses.current.has(identifier)) return;
+
+      handledResponses.current.add(identifier);
+
+void recordReminderOpened(notification, userId);
+7
+    };
+
+    // Notification received while app is running.
+    const receivedSubscription =
+      Notifications.addNotificationReceivedListener((notification) => {
+        if (!active) return;
+
+void recordReminderOpened(notification, userId);
+      });
+
+    // User taps a notification.
+    const responseSubscription =
+      Notifications.addNotificationResponseReceivedListener(
+        handleResponse
+      );
+
+    // Handle notification that launched the app from a closed state.
+    void Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (active && response) {
+          handleResponse(response);
+        }
+      })
+      .catch((error) => {
+        console.error(
+          "[Vita AI] Could not retrieve last notification response:",
+          error
+        );
+      });
+
+    return () => {
+      active = false;
+      receivedSubscription.remove();
+      responseSubscription.remove();
+    };
+  }, [session?.user?.id]);
+
+  // Authentication-based navigation.
   useEffect(() => {
     if (loading) return;
 
@@ -90,11 +152,13 @@ function AuthGate() {
   }, [loading, session, segments, router]);
 
   return (
-    // The animated splash covers the app until the session is restored
-    // (minimum ~3s), then fades out to whichever screen the redirect chose.
     <SplashGate ready={!loading}>
       {loading ? null : (
         <TransitionProvider>
+          <HealthSyncCoordinator
+            userId={session?.user?.id ?? null}
+          />
+
           <Stack
             screenOptions={{
               headerShown: false,

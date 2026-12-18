@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "Vita",
+    "name": "Anthrop",
     "slug": "healthtracker",
     "version": "1.0.0",
     "scheme": "healthtracker",
-    "icon": "./assets/images/icon.jpeg",
+    "icon": "./assets/images/anthrop.png",
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
@@ -13,26 +13,27 @@
       [
         "@appeeky/expo-healthkit",
         {
-          "healthSharePermission": "Vita reads your health data to show your activity, sleep, and body measurements.",
-          "healthUpdatePermission": "Vita may save supported health data when you choose to use a save feature.",
+          "healthSharePermission": "Anthrop reads your health data to show your activity, sleep, and body measurements.",
+          "healthUpdatePermission": "Anthrop may save supported health data when you choose to use a save feature.",
           "isClinicalDataEnabled": true
         }
       ],
       "expo-secure-store",
-[
-  "expo-splash-screen",
-  {
-    "image": "./assets/images/icon.jpeg",
-    "imageWidth": 200,
-    "resizeMode": "contain",
-    "backgroundColor": "#000000",
-    "dark": {
-      "backgroundColor": "#000000"
-    }
-  }
-],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/anthrop.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#000000",
+          "dark": {
+            "backgroundColor": "#000000"
+          }
+        }
+      ],
       "react-native-health-connect",
-      "expo-web-browser"
+      "expo-web-browser",
+      "@react-native-community/datetimepicker"
     ],
     "ios": {
       "bundleIdentifier": "com.anonymous.healthtracker",
@@ -44,7 +45,7 @@
       "package": "com.anonymous.healthtracker",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/icon.jpeg",
+        "foregroundImage": "./assets/images/anthrop.png",
         "backgroundColor": "#0A0F0D"
       },
       "permissions": [

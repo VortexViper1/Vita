@@ -1,4 +1,3 @@
-
 node_modules/
 android-backup/
 android/build/
@@ -6,3 +5,5 @@ android/.gradle/
 .expo/
 .git/
 dist/
+android/app/build/
+android/app/.cxx/

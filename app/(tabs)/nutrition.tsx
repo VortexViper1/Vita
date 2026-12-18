@@ -15,7 +15,11 @@ import {
 import Animated, {
   Easing,
   FadeInDown,
+  FadeInRight,
+  FadeOut,
+  LinearTransition,
   useAnimatedProps,
+  useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
@@ -36,11 +40,15 @@ type Food = {
   state: string | null;
   category: string | null;
   serving_size_g: number | string;
+  serving_unit: string | null;
+  unit_label: string | null;
+  unit_weight_g: number | string | null;
   calories_kcal: number | string;
   protein_g: number | string;
   carbs_g: number | string;
   fat_g: number | string;
-  fiber_g: number | string;
+  fiber_g: number | string | null;
+  fiber_data_available: boolean;
   nutrition_source: string | null;
 };
 
@@ -51,11 +59,14 @@ type FoodLog = {
   food_id: number;
   food_name: string;
   quantity_g: number | string;
+  quantity?: number | string;
+  serving_unit?: string;
   calories_kcal: number | string;
   protein_g: number | string;
   carbs_g: number | string;
   fat_g: number | string;
-  fiber_g: number | string;
+  fiber_g: number | string | null;
+  fiber_data_available?: boolean;
   meal_type: MealType;
   consumed_at: string;
 };
@@ -65,10 +76,10 @@ type Nutrients = { calories: number; protein: number; carbs: number; fat: number
 type Recent = { food_id: number; food_name: string };
 
 const FOOD_COLUMNS =
-  "id, food_name, state, category, serving_size_g, calories_kcal, protein_g, carbs_g, fat_g, fiber_g, nutrition_source";
+  "id, food_name, state, category, serving_size_g, serving_unit, unit_label, unit_weight_g, calories_kcal, protein_g, carbs_g, fat_g, fiber_g, fiber_data_available, nutrition_source";
 
 const LOG_COLUMNS =
-  "id, food_id, food_name, quantity_g, calories_kcal, protein_g, carbs_g, fat_g, fiber_g, meal_type, consumed_at";
+  "id, food_id, food_name, quantity_g, quantity, serving_unit, calories_kcal, protein_g, carbs_g, fat_g, fiber_g, fiber_data_available, meal_type, consumed_at";
 
 const MEALS: MealType[] = ["Breakfast", "Lunch", "Dinner", "Snack"];
 
@@ -155,6 +166,21 @@ async function fetchRecents(uid: string): Promise<Recent[]> {
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
+function MacroBar({ progress, color, track }: { progress: number; color: string; track: string }) {
+  const fill = useSharedValue(0);
+  useEffect(() => {
+    fill.value = withTiming(progress, { duration: 850, easing: Easing.out(Easing.cubic) });
+  }, [fill, progress]);
+  const animatedStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(1, fill.value)) * 100}%`,
+  }));
+  return (
+    <View style={[styles.macroTrack, { backgroundColor: track }]}>
+      <Animated.View style={[styles.macroFill, { backgroundColor: color }, animatedStyle]} />
+    </View>
+  );
+}
+
 function Ring({ size, stroke, progress, color, track }: { size: number; stroke: number; progress: number; color: string; track: string }) {
   const r = (size - stroke) / 2;
   const C = 2 * Math.PI * r;
@@ -228,7 +254,18 @@ export default function NutritionScreen() {
   const searchSeq = useRef(0);
   const refreshId = useRef(0);
   const mounted = useRef(true);
-  const quantityG = Math.max(0, Number(quantity) || 0);
+  const parsedQuantity = quantity.trim() === "" ? Number.NaN : Number(quantity);
+  const quantityValue = Number.isFinite(parsedQuantity) ? parsedQuantity : 0;
+  const isCountable = selectedFood?.serving_unit === "piece";
+  const unitWeightG = isCountable ? n(selectedFood?.unit_weight_g) : 1;
+  const quantityG = isCountable ? quantityValue * unitWeightG : quantityValue;
+  const quantityUnit = isCountable ? (selectedFood?.unit_label || "piece") : "g";
+  const quantityValid =
+    Number.isFinite(parsedQuantity) &&
+    quantityValue > 0 &&
+    (isCountable ? Number.isInteger(quantityValue) : quantityValue >= 0.1) &&
+    (!isCountable || unitWeightG > 0);
+  const fiberAvailable = Boolean(selectedFood?.fiber_data_available) && selectedFood?.fiber_g != null;
 
   useEffect(() => {
     mounted.current = true;
@@ -239,16 +276,18 @@ export default function NutritionScreen() {
 
   const preview = useMemo<Nutrients>(() => {
     if (!selectedFood || quantityG <= 0) return { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
-    const factor = quantityG / Math.max(1, n(selectedFood.serving_size_g));
+    // Food nutrition values in this database are stored per 100 g.
+    const factor = quantityG / 100;
     return {
       calories: n(selectedFood.calories_kcal) * factor,
       protein: n(selectedFood.protein_g) * factor,
       carbs: n(selectedFood.carbs_g) * factor,
       fat: n(selectedFood.fat_g) * factor,
-      fiber: n(selectedFood.fiber_g) * factor,
+      fiber: fiberAvailable ? n(selectedFood.fiber_g) * factor : 0,
     };
-  }, [selectedFood, quantityG]);
+  }, [selectedFood, quantityG, fiberAvailable]);
 
+  const fiberDataIncomplete = logs.some((row) => row.fiber_data_available === false);
   const totals = useMemo<Nutrients>(
     () =>
       logs.reduce(
@@ -370,7 +409,7 @@ export default function NutritionScreen() {
 
   const chooseFood = useCallback((food: Food) => {
     setSelectedFood(food);
-    setQuantity(String(n(food.serving_size_g) || 100));
+    setQuantity(food.serving_unit === "piece" ? "1" : String(n(food.serving_size_g) || 100));
     setError(null);
   }, []);
 
@@ -385,7 +424,13 @@ export default function NutritionScreen() {
   const addFood = useCallback(async () => {
     if (!userId) return setError("Please sign in before adding food.");
     if (!selectedFood) return setError("Choose a food from the suggestions first.");
-    if (!Number.isFinite(quantityG) || quantityG <= 0) return setError("Enter a quantity greater than 0 grams.");
+    if (!quantityValid) {
+      return setError(
+        isCountable
+          ? `Enter a whole number of ${quantityUnit} (for example, 1 or 2).`
+          : "Enter a valid weight of at least 0.1 grams.",
+      );
+    }
     setSaving(true);
     setError(null);
     try {
@@ -394,11 +439,14 @@ export default function NutritionScreen() {
         food_id: selectedFood.id,
         food_name: selectedFood.food_name,
         quantity_g: round1(quantityG),
+        quantity: round1(quantityValue),
+        serving_unit: isCountable ? "piece" : "g",
         calories_kcal: round1(preview.calories),
         protein_g: round1(preview.protein),
         carbs_g: round1(preview.carbs),
         fat_g: round1(preview.fat),
-        fiber_g: round1(preview.fiber),
+        fiber_g: fiberAvailable ? round1(preview.fiber) : null,
+        fiber_data_available: fiberAvailable,
         meal_type: meal,
         consumed_at: new Date().toISOString(),
       };
@@ -432,7 +480,7 @@ export default function NutritionScreen() {
     } finally {
       setSaving(false);
     }
-  }, [userId, selectedFood, quantityG, preview, meal, refresh]);
+  }, [userId, selectedFood, quantityG, quantityValue, quantityUnit, quantityValid, isCountable, preview, fiberAvailable, meal, refresh]);
 
   const removeFood = useCallback(async () => {
     if (!userId || !pendingDelete || deleting) return;
@@ -496,7 +544,7 @@ export default function NutritionScreen() {
   const left = calorieGoal - totals.calories;
   const today = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
-  const portions = selectedFood
+  const portions = selectedFood && !isCountable
     ? Array.from(new Set([n(selectedFood.serving_size_g), 50, 100, 150, 200].filter((value) => value > 0)))
     : [];
 
@@ -516,33 +564,36 @@ export default function NutritionScreen() {
         void refresh();
       }}
     >
-      <Text variant="label" tone="muted">
-        {today}
-      </Text>
+      <Animated.View entering={FadeInDown.duration(420)} style={styles.summaryRow}>
+        <View style={styles.dateLabel}>
+          <Ionicons name="calendar-outline" size={15} color={colors.textMuted} />
+          <Text variant="label" tone="muted">
+            {today}
+          </Text>
+        </View>
 
-      <Pressable
-        onPress={() => {
-          setGoalInput(String(calorieGoal));
-          setError(null);
-          setGoalModalOpen(true);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={`Edit daily calorie goal, currently ${fmt(calorieGoal)} calories`}
-        style={{
-          alignSelf: "flex-end",
-          paddingVertical: 8,
-          paddingHorizontal: 12,
-          borderRadius: 20,
-          backgroundColor: colors.surfaceAlt,
-          marginTop: spacing.sm,
-        }}
+        <Pressable
+          onPress={() => {
+            setGoalInput(String(calorieGoal));
+            setError(null);
+            setGoalModalOpen(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Edit daily calorie goal, currently ${fmt(calorieGoal)} calories`}
+          style={[styles.goalButton, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}
+        >
+          <Ionicons name="options-outline" size={14} color={colors.primary} />
+          <Text variant="bodySmall" style={{ color: colors.primary, fontWeight: "700" }}>
+            Goal · {fmt(calorieGoal)} kcal
+          </Text>
+        </Pressable>
+      </Animated.View>
+
+      <Animated.View
+        entering={FadeInDown.delay(70).duration(600)}
+        layout={LinearTransition.springify().damping(20)}
+        style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.line }]}
       >
-        <Text variant="bodySmall" style={{ color: colors.primary }}>
-          Edit daily goal · {fmt(calorieGoal)} kcal
-        </Text>
-      </Pressable>
-
-      <Animated.View entering={FadeInDown.duration(550)} style={styles.hero}>
         <View style={styles.ringBox}>
           <Ring size={176} stroke={16} progress={ratio(totals.calories, calorieGoal)} color={left >= 0 ? colors.amber : colors.red} track={colors.surfaceMuted} />
           <View style={styles.ringCenter} pointerEvents="none">
@@ -570,38 +621,36 @@ export default function NutritionScreen() {
                   {fmt(macro.value)} / {macro.goal} g
                 </Text>
               </View>
-              <View style={[styles.macroTrack, { backgroundColor: colors.surfaceMuted }]}>
-                <View style={[styles.macroFill, { width: `${ratio(macro.value, macro.goal) * 100}%`, backgroundColor: macro.color }]} />
-              </View>
+              <MacroBar progress={ratio(macro.value, macro.goal)} color={macro.color} track={colors.surfaceMuted} />
             </View>
           ))}
           <Text variant="caption" tone="muted">
-            Eaten {fmt(totals.calories)} of {fmt(calorieGoal)} kcal · Fiber {fmt(totals.fiber, 1)} g
+            Eaten {fmt(totals.calories)} of {fmt(calorieGoal)} kcal · Fiber {fmt(totals.fiber, 1)} g{fiberDataIncomplete ? " · partial (some foods unavailable)" : ""}
           </Text>
         </View>
       </Animated.View>
 
       {error && !sheetOpen ? (
-        <View style={[styles.banner, { borderColor: colors.red }]} accessibilityRole="alert">
+        <Animated.View entering={FadeInDown.duration(260)} exiting={FadeOut.duration(180)} layout={LinearTransition.duration(220)} style={[styles.banner, { borderColor: colors.red }]} accessibilityRole="alert">
           <Ionicons name="alert-circle-outline" size={18} color={colors.red} />
           <Text variant="bodySmall" style={{ color: colors.red, flex: 1 }}>
             {error}
           </Text>
-        </View>
+        </Animated.View>
       ) : null}
 
       {notice ? (
-        <View style={[styles.banner, { borderColor: colors.line, backgroundColor: colors.surface }]} accessibilityLiveRegion="polite">
+        <Animated.View entering={FadeInDown.duration(260)} exiting={FadeOut.duration(180)} layout={LinearTransition.duration(220)} style={[styles.banner, { borderColor: colors.line, backgroundColor: colors.surface }]} accessibilityLiveRegion="polite">
           <Ionicons name="checkmark-circle-outline" size={18} color={colors.primary} />
           <Text variant="bodySmall" style={{ flex: 1 }}>
             {notice}
           </Text>
-        </View>
+        </Animated.View>
       ) : null}
 
-      <View style={styles.addWrap}>
+      <Animated.View entering={FadeInDown.delay(100).duration(460)} style={styles.addWrap}>
         <Button label="Log food" onPress={() => openSheet()} accessibilityHint="Opens food search" />
-      </View>
+      </Animated.View>
 
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
@@ -610,7 +659,7 @@ export default function NutritionScreen() {
           const rows = logs.filter((row) => row.meal_type === mealName);
           const kcal = rows.reduce((sum, row) => sum + n(row.calories_kcal), 0);
           return (
-            <Animated.View key={mealName} entering={FadeInDown.delay(80 * index).duration(450)} style={styles.meal}>
+            <Animated.View key={mealName} entering={FadeInDown.delay(80 * index).springify().damping(18)} layout={LinearTransition.springify().damping(20)} style={styles.meal}>
               <View style={[styles.rail, { borderLeftColor: colors.line }]}>
                 <View style={[styles.node, { backgroundColor: rows.length ? colors.primary : colors.surfaceMuted, borderColor: colors.background }]} />
                 <View style={styles.mealHead}>
@@ -632,22 +681,29 @@ export default function NutritionScreen() {
                 </View>
 
                 {rows.map((row) => (
+                  <Animated.View key={row.id} entering={FadeInRight.duration(280)} exiting={FadeOut.duration(180)} layout={LinearTransition.springify().damping(20)}>
                   <Pressable
-                    key={row.id}
                     onLongPress={() => confirmRemove(row)}
                     delayLongPress={450}
                     accessibilityLabel={`${row.food_name}, ${fmt(n(row.calories_kcal))} kilocalories`}
                     accessibilityHint="Long press to remove"
                     accessibilityActions={[{ name: "delete", label: "Remove" }]}
                     onAccessibilityAction={(e) => e.nativeEvent.actionName === "delete" && confirmRemove(row)}
-                    style={({ pressed }) => [styles.entry, { opacity: pressed ? 0.6 : 1 }]}
+                    style={({ pressed }) => [
+                      styles.entry,
+                      {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: colors.line,
+                        opacity: pressed ? 0.72 : 1,
+                      },
+                    ]}
                   >
                     <View style={{ flex: 1 }}>
                       <Text variant="bodyMedium" numberOfLines={1}>
                         {row.food_name}
                       </Text>
                       <Text variant="caption" tone="muted">
-                        {fmt(n(row.quantity_g), 1)} g · P {fmt(n(row.protein_g))} · C {fmt(n(row.carbs_g))} · F {fmt(n(row.fat_g))}
+                        {fmt(n(row.quantity) || n(row.quantity_g), 1)} {row.serving_unit === "piece" ? "piece(s)" : "g"} · P {fmt(n(row.protein_g))} · C {fmt(n(row.carbs_g))} · F {fmt(n(row.fat_g))} · Fiber {row.fiber_data_available === false || row.fiber_g == null ? "N/A" : `${fmt(n(row.fiber_g), 1)} g`}
                       </Text>
                     </View>
                     <Text variant="heading3">{fmt(n(row.calories_kcal))}</Text>
@@ -662,6 +718,7 @@ export default function NutritionScreen() {
                       <Ionicons name="trash-outline" size={18} color={colors.red ?? "#C94B4B"} />
                     </Pressable>
                   </Pressable>
+                  </Animated.View>
                 ))}
               </View>
             </Animated.View>
@@ -688,7 +745,7 @@ export default function NutritionScreen() {
             onPress={() => !savingGoal && setGoalModalOpen(false)}
             accessibilityLabel="Close calorie goal editor"
           />
-          <View style={[styles.deleteDialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Animated.View entering={FadeInDown.springify().damping(18)} style={[styles.deleteDialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
             <Text variant="heading2">Daily calorie goal</Text>
             <Text variant="bodySmall" tone="secondary" style={styles.deleteDialogMessage}>
               Set the calorie target you want to follow each day.
@@ -737,14 +794,14 @@ export default function NutritionScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
       <Modal visible={pendingDelete !== null} transparent animationType="fade" onRequestClose={() => !deleting && setPendingDelete(null)} statusBarTranslucent>
         <View style={styles.deleteOverlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => !deleting && setPendingDelete(null)} accessibilityLabel="Cancel delete" />
-          <View style={[styles.deleteDialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Animated.View entering={FadeInDown.springify().damping(18)} style={[styles.deleteDialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
             <View style={[styles.deleteDialogIcon, { backgroundColor: `${colors.red ?? "#C94B4B"}18` }]}>
               <Ionicons name="trash-outline" size={24} color={colors.red ?? "#C94B4B"} />
             </View>
@@ -761,7 +818,7 @@ export default function NutritionScreen() {
                 <Text variant="bodyMedium" style={{ color: colors.white, fontWeight: "800" }}>{deleting ? "Removing…" : "Remove"}</Text>
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
@@ -783,16 +840,16 @@ export default function NutritionScreen() {
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg }}>
               {!selectedFood ? (
                 <>
-                  <View style={styles.sheetHead}>
+                  <Animated.View entering={FadeInDown.duration(300)} style={styles.sheetHead}>
                     <Text variant="heading2" style={{ flex: 1 }}>
                       Add food
                     </Text>
                     <Pressable onPress={closeSheet} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                       <Ionicons name="close" size={22} color={colors.textMuted} />
                     </Pressable>
-                  </View>
+                  </Animated.View>
 
-                  <View style={[styles.search, { backgroundColor: colors.surfaceAlt }]}>
+                  <Animated.View entering={FadeInDown.delay(60).duration(320)} style={[styles.search, { backgroundColor: colors.surfaceAlt }]}>
                     <Ionicons name="search-outline" size={19} color={colors.textMuted} />
                     <TextInput
                       value={query}
@@ -809,7 +866,7 @@ export default function NutritionScreen() {
                         <Ionicons name="close-circle" size={19} color={colors.textMuted} />
                       </Pressable>
                     ) : null}
-                  </View>
+                  </Animated.View>
 
                   {!query.trim() ? (
                     recents.length > 0 ? (
@@ -849,7 +906,7 @@ export default function NutritionScreen() {
                             key={food.id}
                             onPress={() => chooseFood(food)}
                             accessibilityRole="button"
-                            accessibilityLabel={`${food.food_name}, ${fmt(n(food.calories_kcal))} kilocalories per ${fmt(n(food.serving_size_g))} grams`}
+                            accessibilityLabel={`${food.food_name}, ${fmt(n(food.calories_kcal))} kilocalories per 100 grams${food.serving_unit === "piece" ? `, one ${food.unit_label || "piece"} weighs approximately ${fmt(n(food.unit_weight_g))} grams` : ""}`}
                             style={({ pressed }) => [
                               styles.result,
                               { borderBottomColor: colors.line, borderBottomWidth: index === results.length - 1 ? 0 : StyleSheet.hairlineWidth, opacity: pressed ? 0.6 : 1 },
@@ -858,7 +915,8 @@ export default function NutritionScreen() {
                             <View style={{ flex: 1, gap: 2 }}>
                               <Highlight name={food.food_name} query={query.trim()} color={colors.primary} />
                               <Text variant="caption" tone="muted" numberOfLines={1}>
-                                {food.category || "Food"} · {fmt(n(food.calories_kcal))} kcal per {fmt(n(food.serving_size_g))} g
+                                {food.category || "Food"} · {fmt(n(food.calories_kcal))} kcal per 100 g
+                                {food.serving_unit === "piece" ? ` · ${food.unit_label || "piece"} (${fmt(n(food.unit_weight_g))} g each)` : ""}
                               </Text>
                             </View>
                             {best ? (
@@ -886,15 +944,24 @@ export default function NutritionScreen() {
                         {selectedFood.food_name}
                       </Text>
                       <Text variant="caption" tone="muted">
-                        {selectedFood.category || "Food"} · per {fmt(n(selectedFood.serving_size_g))} g
+                        {selectedFood.category || "Food"} · nutrition per 100 g
+                        {isCountable ? ` · 1 ${selectedFood.unit_label || "piece"} ≈ ${fmt(unitWeightG, 1)} g` : ""}
                       </Text>
                     </View>
                   </View>
 
                   <View style={styles.stepper}>
                     <Pressable
-                      accessibilityLabel="Decrease by 10 grams"
-                      onPress={() => setQuantity(String(Math.max(1, quantityG - 10)))}
+                      accessibilityLabel={`Decrease ${isCountable ? "by one item" : "by 10 grams"}`}
+                      onPress={() =>
+                        setQuantity(
+                          String(
+                            isCountable
+                              ? Math.max(1, quantityValue - 1)
+                              : Math.max(0.1, round1((Number.isFinite(quantityValue) ? quantityValue : 0) - 10)),
+                          ),
+                        )
+                      }
                       style={[styles.stepButton, { backgroundColor: colors.surfaceAlt }]}
                     >
                       <Ionicons name="remove" size={22} color={colors.text} />
@@ -903,25 +970,25 @@ export default function NutritionScreen() {
                       <TextInput
                         value={quantity}
                         onChangeText={setQuantity}
-                        keyboardType="decimal-pad"
+                        keyboardType={isCountable ? "number-pad" : "decimal-pad"}
                         selectTextOnFocus
-                        accessibilityLabel="Quantity in grams"
+                        accessibilityLabel={`Quantity in ${quantityUnit}`}
                         style={[styles.qtyInput, { color: colors.text }]}
                       />
                       <Text variant="caption" tone="muted">
-                        GRAMS
+                        {isCountable ? (selectedFood.unit_label || "PIECES").toUpperCase() : "GRAMS"}
                       </Text>
                     </View>
                     <Pressable
-                      accessibilityLabel="Increase by 10 grams"
-                      onPress={() => setQuantity(String(quantityG + 10))}
+                      accessibilityLabel={`Increase ${isCountable ? "by one item" : "by 10 grams"}`}
+                      onPress={() => setQuantity(String(quantityValue + (isCountable ? 1 : 10)))}
                       style={[styles.stepButton, { backgroundColor: colors.surfaceAlt }]}
                     >
                       <Ionicons name="add" size={22} color={colors.text} />
                     </Pressable>
                   </View>
 
-                  <View style={styles.chips}>
+                  {!isCountable ? <View style={styles.chips}>
                     {portions.map((grams) => {
                       const active = quantityG === grams;
                       return (
@@ -938,7 +1005,7 @@ export default function NutritionScreen() {
                         </Pressable>
                       );
                     })}
-                  </View>
+                  </View> : null}
 
                   <View style={styles.chips}>
                     {MEALS.map((item) => {
@@ -959,7 +1026,7 @@ export default function NutritionScreen() {
                     })}
                   </View>
 
-                  <View style={[styles.previewBox, { backgroundColor: colors.surfaceAlt }]}>
+                  <Animated.View entering={FadeInDown.springify().damping(19)} style={[styles.previewBox, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}>
                     <View style={{ alignItems: "flex-start" }}>
                       <Text variant="metric">{fmt(preview.calories)}</Text>
                       <Text variant="caption" tone="muted">
@@ -970,17 +1037,18 @@ export default function NutritionScreen() {
                       { label: "Protein", value: preview.protein, color: colors.ringMove },
                       { label: "Carbs", value: preview.carbs, color: colors.ringExercise },
                       { label: "Fat", value: preview.fat, color: colors.ringStand },
+                      { label: "Fiber", value: preview.fiber, color: colors.primary },
                     ].map((macro) => (
                       <View key={macro.label}>
                         <Text variant="bodyMedium" style={{ color: macro.color }}>
-                          {fmt(macro.value, 1)} g
+                          {macro.label === "Fiber" && !fiberAvailable ? "N/A" : `${fmt(macro.value, 1)} g`}
                         </Text>
                         <Text variant="caption" tone="muted">
                           {macro.label}
                         </Text>
                       </View>
                     ))}
-                  </View>
+                  </Animated.View>
 
                   {error ? (
                     <Text variant="bodySmall" accessibilityRole="alert" style={{ color: colors.red }}>
@@ -988,11 +1056,21 @@ export default function NutritionScreen() {
                     </Text>
                   ) : null}
 
+                  {isCountable ? (
+                    <Text variant="caption" tone="muted">
+                      Total weight used for nutrition: {fmt(quantityG, 1)} g
+                    </Text>
+                  ) : null}
+                  {!fiberAvailable ? (
+                    <Text variant="caption" tone="muted">
+                      Fiber data is unavailable for this food and will be marked N/A, not counted as zero.
+                    </Text>
+                  ) : null}
                   <Button
                     label={saving ? "Saving…" : `Add to ${meal.toLowerCase()}`}
                     onPress={() => void addFood()}
                     loading={saving}
-                    disabled={quantityG <= 0}
+                    disabled={!quantityValid || saving}
                   />
                 </>
               )}
@@ -1005,24 +1083,76 @@ export default function NutritionScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { flexDirection: "row", alignItems: "center", gap: spacing.xl, marginTop: spacing.lg },
+  summaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  dateLabel: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  goalButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  hero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.lg,
+    marginTop: spacing.lg,
+    padding: spacing.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.card + 4,
+    shadowColor: "#10241D",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    elevation: 2,
+  },
   ringBox: { width: 176, height: 176, alignItems: "center", justifyContent: "center" },
   ringCenter: { position: "absolute", alignItems: "center" },
   macros: { flex: 1, gap: spacing.md },
   macroTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginBottom: 5 },
-  macroTrack: { height: 5, borderRadius: 3, overflow: "hidden" },
+  macroTrack: { height: 7, borderRadius: 4, overflow: "hidden" },
   macroFill: { height: "100%", borderRadius: 3 },
   banner: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.lg },
-  addWrap: { marginTop: spacing.xl },
+  addWrap: { marginTop: spacing.lg },
   meal: { marginTop: spacing.xl },
-  rail: { borderLeftWidth: 2, marginLeft: 6, paddingLeft: spacing.xl, gap: spacing.sm },
+  rail: { borderLeftWidth: 2, marginLeft: 6, paddingLeft: spacing.xl, gap: spacing.md },
   node: { position: "absolute", left: -7, top: 6, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
   mealHead: { flexDirection: "row", alignItems: "center" },
   plus: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  entry: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 48, paddingVertical: spacing.xs },
+  entry: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    minHeight: 58,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   deleteEntryButton: { width: 34, height: 36, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
   deleteOverlay: { flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: spacing.xl, backgroundColor: "rgba(0,0,0,0.5)" },
-  deleteDialog: { width: "100%", maxWidth: 420, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.card + 4, padding: spacing.xl, alignItems: "flex-start", gap: spacing.md },
+  deleteDialog: {
+    width: "100%",
+    maxWidth: 420,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.card + 4,
+    padding: spacing.xl,
+    alignItems: "flex-start",
+    gap: spacing.md,
+    shadowColor: "#10241D",
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 8,
+  },
   deleteDialogIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
   deleteDialogMessage: { lineHeight: 21 },
   deleteDialogActions: { flexDirection: "row", alignSelf: "stretch", gap: spacing.sm, marginTop: spacing.sm },
@@ -1030,18 +1160,29 @@ const styles = StyleSheet.create({
   hint: { textAlign: "center", marginTop: spacing.xl },
   sheetRoot: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
-  sheet: { borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: spacing.xl, paddingTop: spacing.md, gap: spacing.md },
+  sheet: {
+    borderTopLeftRadius: radius.card + 8,
+    borderTopRightRadius: radius.card + 8,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    gap: spacing.md,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 22,
+    elevation: 16,
+  },
   grabber: { alignSelf: "center", width: 40, height: 5, borderRadius: 3 },
   sheetHead: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  search: { flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: radius.pill, paddingHorizontal: spacing.lg, minHeight: 50 },
+  search: { flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: radius.xl, paddingHorizontal: spacing.lg, minHeight: 54 },
   searchInput: { flex: 1, fontSize: 16, paddingVertical: spacing.md },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, justifyContent: "center" },
-  result: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 58, paddingVertical: spacing.sm },
+  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: spacing.lg, borderRadius: radius.pill, justifyContent: "center" },
+  result: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 62, paddingVertical: spacing.sm },
   badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill },
   stepper: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  stepButton: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
+  stepButton: { width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center" },
   qtyBox: { alignItems: "center" },
   qtyInput: { fontSize: 44, fontWeight: "600", letterSpacing: -1.5, textAlign: "center", minWidth: 120, padding: 0 },
-  previewBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderRadius: radius.xl, padding: spacing.lg },
+  previewBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.xl, padding: spacing.lg },
 });

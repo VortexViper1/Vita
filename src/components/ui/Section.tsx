@@ -1,12 +1,24 @@
 
-import React from "react";
+import React, { useEffect } from "react";
 import {
   Pressable,
   StyleSheet,
   View,
   ViewProps,
 } from "react-native";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
 
+import { useTheme } from "../../theme/ThemeProvider";
 import { spacing } from "../../theme/spacing";
 import { Text } from "./Text";
 
@@ -22,10 +34,14 @@ interface SectionProps extends ViewProps {
   action?: SectionAction;
 }
 
-/**
- * A titled group of content. Sections are separated by whitespace and type,
- * not by boxes.
- */
+const ACTION_SPRING = {
+  damping: 16,
+  stiffness: 220,
+  mass: 0.7,
+};
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 export function Section({
   title,
   description,
@@ -34,43 +50,137 @@ export function Section({
   style,
   ...props
 }: SectionProps) {
+  const { colors } = useTheme();
+  const reduceMotion = useReducedMotion();
+
+  const actionScale = useSharedValue(1);
+  const accentProgress = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      accentProgress.value = 1;
+      return;
+    }
+
+    accentProgress.value = withTiming(1, {
+      duration: 850,
+      easing: Easing.out(Easing.cubic),
+    });
+
+    return () => cancelAnimation(accentProgress);
+  }, [accentProgress, reduceMotion]);
+
+  useEffect(() => {
+    return () => cancelAnimation(actionScale);
+  }, [actionScale]);
+
+  const accentStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleX: accentProgress.value }],
+    opacity: 0.25 + accentProgress.value * 0.75,
+  }));
+
+  const actionStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: actionScale.value }],
+  }));
+
+  const handleActionPressIn = () => {
+    if (reduceMotion) return;
+    actionScale.value = withSpring(0.94, ACTION_SPRING);
+  };
+
+  const handleActionPressOut = () => {
+    if (reduceMotion) return;
+    actionScale.value = withSpring(1, ACTION_SPRING);
+  };
+
   return (
-    <View {...props} style={[styles.section, style]}>
+    <Animated.View
+      {...props}
+      style={[styles.section, style]}
+      entering={
+        reduceMotion
+          ? undefined
+          : FadeInDown.duration(480).springify()
+      }
+    >
       <View style={styles.header}>
-        <Text
-          variant="heading3"
-          accessibilityRole="header"
-          style={styles.title}
-        >
-          {title}
-        </Text>
+        <View style={styles.headingGroup}>
+          <Text
+            variant="heading3"
+            accessibilityRole="header"
+            style={styles.title}
+          >
+            {title}
+          </Text>
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.accentTrack,
+              { backgroundColor: colors.green },
+              accentStyle,
+            ]}
+          />
+        </View>
 
         {action ? (
-          <Pressable
+          <AnimatedPressable
             onPress={action.onPress}
+            onPressIn={handleActionPressIn}
+            onPressOut={handleActionPressOut}
             accessibilityRole="button"
             accessibilityLabel={`${action.label}, ${title}`}
             hitSlop={6}
-            style={({ pressed }) => [
-              styles.action,
-              pressed && styles.actionPressed,
-            ]}
+            style={[styles.action, actionStyle]}
           >
-            <Text variant="bodySmall" tone="accent" style={styles.actionText}>
+            <Text
+              variant="bodySmall"
+              tone="accent"
+              style={styles.actionText}
+            >
               {action.label}
             </Text>
-          </Pressable>
+
+            <Text
+              variant="bodySmall"
+              tone="accent"
+              style={styles.actionArrow}
+            >
+              →
+            </Text>
+          </AnimatedPressable>
         ) : null}
       </View>
 
       {description ? (
-        <Text variant="bodySmall" tone="secondary" style={styles.description}>
-          {description}
-        </Text>
+        <Animated.View
+          entering={
+            reduceMotion
+              ? undefined
+              : FadeInDown.delay(100).duration(400)
+          }
+        >
+          <Text
+            variant="bodySmall"
+            tone="secondary"
+            style={styles.description}
+          >
+            {description}
+          </Text>
+        </Animated.View>
       ) : null}
 
-      <View style={styles.body}>{children}</View>
-    </View>
+      <Animated.View
+        entering={
+          reduceMotion
+            ? undefined
+            : FadeInDown.delay(140).duration(500)
+        }
+        style={styles.body}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
   );
 }
 
@@ -85,24 +195,40 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     columnGap: spacing.sm,
   },
+  headingGroup: {
+    flex: 1,
+    alignSelf: "stretch",
+    justifyContent: "center",
+  },
   title: {
     flex: 1,
+  },
+  accentTrack: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    width: 34,
+    height: 2,
+    borderRadius: 2,
+    transformOrigin: "left",
   },
   action: {
     minHeight: 44,
     minWidth: 44,
+    flexDirection: "row",
     justifyContent: "center",
-    alignItems: "flex-end",
+    alignItems: "center",
+    gap: 4,
     paddingLeft: spacing.sm,
   },
-  actionPressed: {
-    opacity: 0.55,
-  },
   actionText: {
-    fontWeight: "600",
+    fontWeight: "700",
+  },
+  actionArrow: {
+    fontWeight: "700",
   },
   description: {
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
   },
   body: {
     marginTop: spacing.md,

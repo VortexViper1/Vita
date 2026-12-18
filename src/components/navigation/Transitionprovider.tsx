@@ -25,24 +25,17 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  cancelAnimation,
   type SharedValue,
 } from "react-native-reanimated";
 
 import { useTheme } from "../../theme/ThemeProvider";
 import { toPathname } from "./navItems";
-import { VitaLoader } from "../ui/VitaLoader";
-
-// ========================================
-// TRANSITION TIMING
-// ========================================
+import { RotatingVitaRing } from "../ui/RotatingVitaRing";
 
 const COVER_MS = 450;
 const HOLD_MS = 350;
 const REVEAL_MS = 500;
-
-// ========================================
-// CONTEXT
-// ========================================
 
 type Go = (route: Href) => void;
 
@@ -59,10 +52,6 @@ export function useTransitionNavigate(): Go {
   );
 }
 
-// ========================================
-// PROVIDER
-// ========================================
-
 export function TransitionProvider({
   children,
 }: {
@@ -74,15 +63,12 @@ export function TransitionProvider({
   pathRef.current = pathname;
 
   const [visible, setVisible] = useState(false);
+
   const cover = useSharedValue(0);
 
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const navigating = useRef(false);
   const mounted = useRef(false);
-
-  // ========================================
-  // TIMER HELPERS
-  // ========================================
 
   const clearTimers = useCallback(() => {
     timers.current.forEach(clearTimeout);
@@ -95,7 +81,6 @@ export function TransitionProvider({
         timers.current = timers.current.filter(
           (item) => item !== timer,
         );
-
         callback();
       }, ms);
 
@@ -105,9 +90,29 @@ export function TransitionProvider({
     [],
   );
 
-  // ========================================
-  // CLEANUP
-  // ========================================
+  const finishTransition = useCallback(() => {
+    clearTimers();
+    cancelAnimation(cover);
+
+    cover.value = withTiming(
+      0,
+      {
+        duration: REVEAL_MS,
+        easing: Easing.inOut(Easing.cubic),
+      },
+      (finished) => {
+        // Animation callback runs on the UI thread.
+        // State updates are handled by the scheduled JS timer instead.
+      },
+    );
+
+    after(REVEAL_MS + 80, () => {
+      if (!mounted.current) return;
+
+      setVisible(false);
+      navigating.current = false;
+    });
+  }, [after, clearTimers, cover]);
 
   useEffect(() => {
     mounted.current = true;
@@ -115,12 +120,10 @@ export function TransitionProvider({
     return () => {
       mounted.current = false;
       clearTimers();
+      cancelAnimation(cover);
+      navigating.current = false;
     };
-  }, [clearTimers]);
-
-  // ========================================
-  // NAVIGATION
-  // ========================================
+  }, [clearTimers, cover]);
 
   const go = useCallback<Go>(
     async (route) => {
@@ -148,65 +151,60 @@ export function TransitionProvider({
       }
 
       if (reduceMotion) {
-        navigating.current = false;
-        router.push(route);
+        try {
+          router.push(route);
+        } catch {
+          // Keep the app usable if navigation fails.
+        } finally {
+          navigating.current = false;
+        }
         return;
       }
 
       clearTimers();
+      cancelAnimation(cover);
 
       cover.value = 0;
       setVisible(true);
 
-      // 1. Cover the current screen.
       cover.value = withTiming(1, {
         duration: COVER_MS,
         easing: Easing.out(Easing.cubic),
       });
 
-      // 2. Navigate after the cover animation.
       after(COVER_MS + 50, () => {
         if (!mounted.current) return;
 
-        router.push(route);
+        try {
+          router.push(route);
+        } catch {
+          finishTransition();
+          return;
+        }
 
-        // 3. Keep the destination covered briefly.
         after(HOLD_MS, () => {
           if (!mounted.current) return;
-
-          // 4. Reveal the destination screen.
-          cover.value = withTiming(0, {
-            duration: REVEAL_MS,
-            easing: Easing.inOut(Easing.cubic),
-          });
-
-          // 5. Remove the overlay after the reveal.
-          after(REVEAL_MS + 80, () => {
-            if (!mounted.current) return;
-
-            setVisible(false);
-            navigating.current = false;
-          });
+          finishTransition();
         });
       });
     },
-    [after, clearTimers, cover],
+    [
+      after,
+      clearTimers,
+      cover,
+      finishTransition,
+    ],
   );
 
   return (
     <TransitionContext.Provider value={go}>
       <View style={styles.root}>
         {children}
-
         {visible ? <Overlay cover={cover} /> : null}
       </View>
     </TransitionContext.Provider>
   );
 }
-
-// ========================================
-// OVERLAY
-// ========================================
 
 function Overlay({
   cover,
@@ -218,10 +216,6 @@ function Overlay({
 
   const diameter = Math.hypot(width, height) * 1.05;
 
-  // ========================================
-  // IRIS
-  // ========================================
-
   const iris = useAnimatedStyle(() => ({
     transform: [
       {
@@ -229,10 +223,6 @@ function Overlay({
       },
     ],
   }));
-
-  // ========================================
-  // OUTER EDGE
-  // ========================================
 
   const edge = useAnimatedStyle(() => ({
     opacity: interpolate(
@@ -248,10 +238,6 @@ function Overlay({
     ],
   }));
 
-  // ========================================
-  // Vita LOADER
-  // ========================================
-
   const logo = useAnimatedStyle(() => ({
     opacity: interpolate(
       cover.value,
@@ -259,6 +245,16 @@ function Overlay({
       [0, 1],
       Extrapolation.CLAMP,
     ),
+    transform: [
+      {
+        scale: interpolate(
+          cover.value,
+          [0.5, 1],
+          [0.94, 1],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
   }));
 
   const circle = {
@@ -294,22 +290,18 @@ function Overlay({
           circle,
           {
             borderWidth: 3,
-            borderColor: colors.ringStand,
+            borderColor: colors.mint,
           },
           edge,
         ]}
       />
 
       <Animated.View style={[styles.logo, logo]}>
-        <VitaLoader />
+        <RotatingVitaRing size={190} />
       </Animated.View>
     </View>
   );
 }
-
-// ========================================
-// STYLES
-// ========================================
 
 const styles = StyleSheet.create({
   root: {

@@ -178,7 +178,7 @@ export default function AuthCallbackScreen() {
     status === "loading"
       ? "This only takes a moment."
       : status === "success"
-        ? "Opening Vīta…"
+        ? "Opening Anthrop…"
         : detail;
 
   return (

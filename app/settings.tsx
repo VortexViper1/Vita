@@ -12,6 +12,21 @@ import {
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeInUp,
+  FadeInRight,
+  LinearTransition,
+  ZoomIn,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { router } from "expo-router";
 
 import {
@@ -60,6 +75,29 @@ const modes: {
 
 export default function SettingsScreen() {
   const { colors, mode, setMode } = useTheme();
+  const reduceMotion = Boolean(useReducedMotion());
+  const pageOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  const pageOffset = useSharedValue(reduceMotion ? 0 : 16);
+  const heroScale = useSharedValue(1);
+  const statusPulse = useSharedValue(0);
+  const pageStyle = useAnimatedStyle(() => ({ opacity: pageOpacity.value, transform: [{ translateY: pageOffset.value }] }));
+  const heroStyle = useAnimatedStyle(() => ({ transform: [{ scale: heroScale.value }] }));
+  const statusPulseStyle = useAnimatedStyle(() => ({
+    opacity: 0.62 + statusPulse.value * 0.38,
+    transform: [{ scale: 1 + statusPulse.value * 0.42 }],
+  }));
+
+  React.useEffect(() => {
+    pageOpacity.value = withTiming(1, { duration: 560, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System });
+    pageOffset.value = withTiming(0, { duration: 650, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System });
+    if (!reduceMotion) {
+      statusPulse.value = withRepeat(
+        withTiming(1, { duration: 1450, easing: Easing.inOut(Easing.sin), reduceMotion: ReduceMotion.System }),
+        -1,
+        true,
+      );
+    }
+  }, [pageOffset, pageOpacity, reduceMotion, statusPulse]);
 
   const [savingMode, setSavingMode] =
     useState<ThemeMode | null>(null);
@@ -70,11 +108,12 @@ export default function SettingsScreen() {
     }
 
     setSavingMode(nextMode);
-
+    heroScale.value = withSpring(0.985, { damping: 18, stiffness: 260 });
     try {
       await setMode(nextMode);
     } finally {
       setSavingMode(null);
+      heroScale.value = withSpring(1, { damping: 16, stiffness: 220 });
     }
   };
 
@@ -94,13 +133,14 @@ export default function SettingsScreen() {
       ]}
       edges={["top", "bottom"]}
     >
-      <ScrollView
+      <Animated.ScrollView
+        style={pageStyle}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
       >
         {/* HEADER */}
 
-        <View style={styles.header}>
+        <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(520)} style={styles.header}>
           <Pressable
             onPress={goBack}
             accessibilityRole="button"
@@ -141,7 +181,7 @@ export default function SettingsScreen() {
                 { color: colors.textSecondary },
               ]}
             >
-              Vita preferences
+              Anthrop preferences
             </Text>
           </View>
 
@@ -157,11 +197,11 @@ export default function SettingsScreen() {
               color={colors.primary}
             />
           </View>
-        </View>
+        </Animated.View>
 
         {/* PAGE INTRODUCTION */}
 
-        <View style={styles.intro}>
+        <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(90).duration(520)} style={styles.intro}>
           <Text
             style={[
               styles.title,
@@ -177,23 +217,25 @@ export default function SettingsScreen() {
               { color: colors.textSecondary },
             ]}
           >
-            Make Vita feel like yours. Adjust your
+            Make Anthrop feel like yours. Adjust your
             experience to fit your everyday routine.
           </Text>
-        </View>
+        </Animated.View>
 
         {/* APPEARANCE HERO */}
 
-        <View
-          style={[
-            styles.heroCard,
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeInUp.delay(160).duration(560)}
+          layout={reduceMotion ? undefined : LinearTransition.springify().damping(18)}
+          style={[styles.heroCard, heroStyle,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
             },
           ]}
         >
-          <View
+          <Animated.View
+            entering={reduceMotion ? undefined : ZoomIn.delay(220).springify().damping(14)}
             style={[
               styles.heroIcon,
               { backgroundColor: colors.surfaceMuted },
@@ -210,7 +252,7 @@ export default function SettingsScreen() {
               size={25}
               color={colors.primary}
             />
-          </View>
+          </Animated.View>
 
           <View style={styles.heroContent}>
             <Text
@@ -236,17 +278,18 @@ export default function SettingsScreen() {
             </Text>
           </View>
 
-          <View
+          <Animated.View
             style={[
               styles.statusDot,
               { backgroundColor: colors.primary },
+              statusPulseStyle,
             ]}
           />
-        </View>
+        </Animated.View>
 
         {/* APPEARANCE OPTIONS */}
 
-        <View style={styles.sectionHeader}>
+        <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(240).duration(500)} style={styles.sectionHeader}>
           <View>
             <Text
               style={[
@@ -272,17 +315,17 @@ export default function SettingsScreen() {
             size={20}
             color={colors.textMuted}
           />
-        </View>
+        </Animated.View>
 
-        <View
-          style={[
-            styles.options,
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeInUp.delay(300).duration(560)}
+          layout={reduceMotion ? undefined : LinearTransition.springify().damping(20)}
+          style={[styles.options,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
             },
-          ]}
-        >
+          ]}>
           {modes.map((item, index) => {
             const selected = mode === item.value;
             const saving = savingMode === item.value;
@@ -298,6 +341,10 @@ export default function SettingsScreen() {
                   />
                 )}
 
+                <Animated.View
+                  entering={reduceMotion ? undefined : FadeInRight.delay(340 + index * 90).duration(480)}
+                  layout={reduceMotion ? undefined : LinearTransition.springify().damping(20)}
+                >
                 <Pressable
                   disabled={savingMode !== null}
                   onPress={() => changeTheme(item.value)}
@@ -377,7 +424,8 @@ export default function SettingsScreen() {
                       ]}
                     >
                       {selected && (
-                        <View
+                        <Animated.View
+                          entering={reduceMotion ? undefined : ZoomIn.springify().damping(13)}
                           style={[
                             styles.radioInner,
                             {
@@ -389,14 +437,15 @@ export default function SettingsScreen() {
                     </View>
                   )}
                 </Pressable>
+                </Animated.View>
               </React.Fragment>
             );
           })}
-        </View>
+        </Animated.View>
 
         {/* FOOTER NOTE */}
 
-        <View style={styles.footer}>
+        <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(520).duration(460)} style={styles.footer}>
           <Ionicons
             name="shield-checkmark-outline"
             size={17}
@@ -409,19 +458,19 @@ export default function SettingsScreen() {
               { color: colors.textMuted },
             ]}
           >
-            Your theme preference is managed by Vita.
+            Your theme preference is managed by Anthrop.
           </Text>
-        </View>
+        </Animated.View>
 
-        <Text
+        <Animated.Text entering={reduceMotion ? undefined : FadeInUp.delay(580).duration(420)}
           style={[
             styles.version,
             { color: colors.textMuted },
           ]}
         >
-          Vita  ·  YOUR DAILY RECORD
-        </Text>
-      </ScrollView>
+          ANTHROP  ·  YOUR DAILY RECORD
+        </Animated.Text>
+      </Animated.ScrollView>
     </SafeAreaView>
   );
 }

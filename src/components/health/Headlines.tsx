@@ -1,5 +1,11 @@
-import React from "react";
-import { StyleSheet, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import {
+  Animated,
+  Easing,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import {
   averageOfPrevious,
@@ -23,6 +29,75 @@ import { ProgressLine } from "../ui/ProgressBar";
 
 const WEEKLY_AVERAGE = "your weekly average";
 
+type AnimatedHeadlineProps = {
+  children: React.ReactNode;
+  style?: ViewStyle;
+};
+
+/**
+ * Small, quiet entrance motion for headline content.
+ * The native driver keeps the animation smooth without changing metric values.
+ */
+function HeadlineFrame({ children, style }: AnimatedHeadlineProps) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+
+    animation.start();
+
+    return () => {
+      animation.stop();
+    };
+  }, [progress]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.headlineFrame,
+        style,
+        {
+          opacity: progress,
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [7, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+type GoalProgressProps = {
+  value: number;
+  label: string;
+  caption: string;
+};
+
+function GoalProgress({ value, label, caption }: GoalProgressProps) {
+  return (
+    <View style={styles.progressWrap}>
+      <ProgressLine
+        style={styles.progress}
+        value={value}
+        label={label}
+        caption={caption}
+      />
+    </View>
+  );
+}
+
 function joinContext(parts: (string | undefined)[]): string | undefined {
   const text = parts.filter(Boolean).join(" · ");
   return text.length > 0 ? text : undefined;
@@ -31,27 +106,29 @@ function joinContext(parts: (string | undefined)[]): string | undefined {
 export function StepsHeadline({ data }: { data: ActivityData }) {
   const progress = progressOf(data.steps, data.stepGoal);
   const goal = formatNumber(data.stepGoal);
+  const progressLabel = formatPercent(progress);
+
+  const context = compareToAverage(
+    data.steps,
+    averageOfPrevious(data.week),
+    WEEKLY_AVERAGE,
+  );
 
   return (
-    <View>
+    <HeadlineFrame>
       <Metric
         label="Steps"
         value={formatNumber(data.steps)}
         unit="steps"
-        context={compareToAverage(
-          data.steps,
-          averageOfPrevious(data.week),
-          WEEKLY_AVERAGE,
-        )}
+        context={context}
       />
 
-      <ProgressLine
-        style={styles.progress}
+      <GoalProgress
         value={progress}
-        label={`Steps: ${formatPercent(progress)} of your ${goal} goal`}
-        caption={`${formatPercent(progress)} of ${goal} goal`}
+        label={`Steps: ${progressLabel} of your ${goal} goal`}
+        caption={`${progressLabel} of ${goal} goal`}
       />
-    </View>
+    </HeadlineFrame>
   );
 }
 
@@ -59,84 +136,95 @@ export function HydrationHeadline({ data }: { data: HydrationData }) {
   const intake = formatVolume(data.intakeMl);
   const target = formatVolume(data.targetMl);
   const progress = progressOf(data.intakeMl, data.targetMl);
+  const progressLabel = formatPercent(progress);
   const targetText = `${target.value} ${target.unit}`;
 
   return (
-    <View>
+    <HeadlineFrame>
       <Metric label="Water" value={intake.value} unit={intake.unit} />
 
-      <ProgressLine
-        style={styles.progress}
+      <GoalProgress
         value={progress}
-        label={`Water: ${formatPercent(progress)} of your ${targetText} target`}
-        caption={`${formatPercent(progress)} of ${targetText} target`}
+        label={`Water: ${progressLabel} of your ${targetText} target`}
+        caption={`${progressLabel} of ${targetText} target`}
       />
-    </View>
+    </HeadlineFrame>
   );
 }
 
 export function SleepHeadline({ data }: { data: SleepData }) {
   const target = data.targetMin;
+  const progress =
+    target !== undefined && target > 0
+      ? progressOf(data.durationMin, target)
+      : undefined;
+  const progressLabel =
+    progress !== undefined ? formatPercent(progress) : undefined;
+
+  const context = joinContext([
+    data.score !== undefined
+      ? `Sleep score ${formatNumber(data.score)}`
+      : undefined,
+    compareToAverage(
+      data.durationMin,
+      averageOfPrevious(data.week),
+      WEEKLY_AVERAGE,
+    ),
+  ]);
 
   return (
-    <View>
+    <HeadlineFrame>
       <Metric
         label="Last night"
         value={formatDuration(data.durationMin)}
-        context={joinContext([
-          data.score !== undefined
-            ? `Sleep score ${formatNumber(data.score)}`
-            : undefined,
-          compareToAverage(
-            data.durationMin,
-            averageOfPrevious(data.week),
-            WEEKLY_AVERAGE,
-          ),
-        ])}
+        context={context}
       />
 
-      {target !== undefined && target > 0 ? (
-        <ProgressLine
-          style={styles.progress}
-          value={progressOf(data.durationMin, target)}
-          label={`Sleep: ${formatPercent(
-            progressOf(data.durationMin, target),
-          )} of your ${formatDuration(target)} target`}
-          caption={`${formatPercent(
-            progressOf(data.durationMin, target),
-          )} of ${formatDuration(target)} target`}
+      {target !== undefined && target > 0 && progress !== undefined ? (
+        <GoalProgress
+          value={progress}
+          label={`Sleep: ${progressLabel} of your ${formatDuration(
+            target,
+          )} target`}
+          caption={`${progressLabel} of ${formatDuration(target)} target`}
         />
       ) : null}
-    </View>
+    </HeadlineFrame>
   );
 }
 
 export function WeightHeadline({ data }: { data: BodyData }) {
+  const hasWeight = data.weightKg !== undefined;
+
+  const context = joinContext([
+    data.weekChangeKg !== undefined
+      ? describeWeekChange(data.weekChangeKg)
+      : !hasWeight
+        ? "No weight data available"
+        : undefined,
+    data.bmi !== undefined ? `BMI ${formatNumber(data.bmi, 1)}` : undefined,
+  ]);
+
   return (
-    <Metric
-      label="Weight"
-      value={
-        data.weightKg !== undefined
-          ? formatNumber(data.weightKg, 1)
-          : "—"
-      }
-      unit={data.weightKg !== undefined ? "kg" : undefined}
-      context={joinContext([
-        data.weekChangeKg !== undefined
-          ? describeWeekChange(data.weekChangeKg)
-          : data.weightKg === undefined
-            ? "No weight data available"
-            : undefined,
-        data.bmi !== undefined
-          ? `BMI ${formatNumber(data.bmi, 1)}`
-          : undefined,
-      ])}
-    />
+    <HeadlineFrame>
+      <Metric
+        label="Weight"
+        value={hasWeight ? formatNumber(data.weightKg!, 1) : "—"}
+        unit={hasWeight ? "kg" : undefined}
+        context={context}
+      />
+    </HeadlineFrame>
   );
 }
 
 const styles = StyleSheet.create({
+  headlineFrame: {
+    width: "100%",
+  },
+  progressWrap: {
+    marginTop: spacing.md,
+  },
   progress: {
-    marginTop: spacing.lg,
+    marginTop: spacing.xs,
   },
 });

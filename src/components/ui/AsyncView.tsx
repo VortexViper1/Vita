@@ -1,4 +1,5 @@
 import React from "react";
+import Animated, { FadeIn } from "react-native-reanimated";
 
 import type { Resource } from "../../data/resource";
 import { ErrorState, LoadingState } from "./states";
@@ -10,20 +11,42 @@ interface AsyncViewProps<T> {
   children: (data: T) => React.ReactNode;
 }
 
-/** Renders the right thing for each state of a resource. */
+/** Smoothly renders the appropriate UI for each resource state. */
 export function AsyncView<T>({
   resource,
   unavailable,
   children,
 }: AsyncViewProps<T>) {
+  let content: React.ReactNode;
+
   switch (resource.status) {
     case "unavailable":
-      return <>{unavailable}</>;
+      content = unavailable;
+      break;
+
     case "loading":
-      return <LoadingState />;
+      content = <LoadingState />;
+      break;
+
     case "error":
-      return <ErrorState onRetry={resource.retry} />;
+      content = <ErrorState onRetry={resource.retry} />;
+      break;
+
     case "ready":
-      return <>{children(resource.data)}</>;
+      content = children(resource.data);
+      break;
+
+    default:
+      return null;
   }
+
+  return (
+    <Animated.View
+      key={resource.status}
+      entering={FadeIn.duration(260)}
+      style={{ flex: 1 }}
+    >
+      {content}
+    </Animated.View>
+  );
 }

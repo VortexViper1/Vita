@@ -1,11 +1,22 @@
-import React from "react";
-import { Text as RNText, TextProps as RNTextProps } from "react-native";
+
+import React, { memo } from "react";
+import {
+  Text as RNText,
+  TextProps as RNTextProps,
+} from "react-native";
 
 import { ColorKey } from "../../theme/colors";
 import { useTheme } from "../../theme/ThemeProvider";
-import { typography, TypographyVariant } from "../../theme/typography";
+import {
+  typography,
+  TypographyVariant,
+} from "../../theme/typography";
 
-export type TextTone = "primary" | "secondary" | "muted" | "accent";
+export type TextTone =
+  | "primary"
+  | "secondary"
+  | "muted"
+  | "accent";
 
 const TONE_COLOR: Record<TextTone, ColorKey> = {
   primary: "text",
@@ -15,10 +26,11 @@ const TONE_COLOR: Record<TextTone, ColorKey> = {
 };
 
 /**
- * Large display text is capped so accessibility font sizes scale it up
- * without breaking layouts. Body-sized text is never capped.
+ * Large display text is capped to protect layouts while retaining
+ * accessibility font scaling. Body-sized text is never capped.
  */
 const LARGE_TEXT_CAP = 1.3;
+
 const CAPPED_VARIANTS: readonly TypographyVariant[] = [
   "display",
   "heading1",
@@ -32,24 +44,45 @@ export interface TextProps extends RNTextProps {
 }
 
 /**
- * The only text component screens should use: type style comes from the
- * shared scale, color from a semantic tone.
+ * Vīta's shared typography component.
+ *
+ * - Typography comes from the central type scale.
+ * - Colors come from semantic theme tones.
+ * - Accessibility font scaling remains enabled.
+ * - Large display variants have a controlled maximum scale.
+ * - Native Text props and nested Text composition are preserved.
  */
-export function Text({
+function TextComponent({
   variant = "body",
   tone = "primary",
   style,
+  maxFontSizeMultiplier,
   ...props
 }: TextProps) {
   const { colors } = useTheme();
 
+  const isCapped = CAPPED_VARIANTS.includes(variant);
+
+  const effectiveMaxFontSizeMultiplier = isCapped
+    ? Math.min(
+        maxFontSizeMultiplier ?? LARGE_TEXT_CAP,
+        LARGE_TEXT_CAP,
+      )
+    : maxFontSizeMultiplier;
+
   return (
     <RNText
-      maxFontSizeMultiplier={
-        CAPPED_VARIANTS.includes(variant) ? LARGE_TEXT_CAP : undefined
-      }
       {...props}
-      style={[typography[variant], { color: colors[TONE_COLOR[tone]] }, style]}
+      maxFontSizeMultiplier={effectiveMaxFontSizeMultiplier}
+      style={[
+        typography[variant],
+        { color: colors[TONE_COLOR[tone]] },
+        style,
+      ]}
     />
   );
 }
+
+export const Text = memo(TextComponent);
+
+export default Text;

@@ -14,6 +14,20 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeInUp,
+  FadeOutUp,
+  ZoomIn,
+  LinearTransition,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from "react-native-reanimated";
 
 import { TabScreen } from "../../src/components/navigation/TabScreen";
 import { Button } from "../../src/components/ui/Button";
@@ -74,6 +88,16 @@ export default function SupplementsScreen() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const keyboardHeight = useKeyboardHeight();
+  const reduceMotion = Boolean(useReducedMotion());
+  const pageOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  const pageOffset = useSharedValue(reduceMotion ? 0 : 18);
+  const progressValue = useSharedValue(0);
+  const haloRotation = useSharedValue(0);
+  const pageStyle = useAnimatedStyle(() => ({ opacity: pageOpacity.value, transform: [{ translateY: pageOffset.value }] }));
+  const progressFillStyle = useAnimatedStyle(() => ({ width: `${progressValue.value * 100}%` }));
+  const haloStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${haloRotation.value}deg` }, { scale: 1 + Math.sin((haloRotation.value * Math.PI) / 180) * 0.025 }],
+  }));
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -122,6 +146,31 @@ export default function SupplementsScreen() {
   const takenCount = useMemo(() => supplements.filter((item) => item.takenToday).length, [supplements]);
   const total = supplements.length;
   const progress = total ? takenCount / total : 0;
+
+  useEffect(() => {
+    pageOpacity.value = withTiming(1, { duration: 560, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System });
+    pageOffset.value = withTiming(0, { duration: 650, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System });
+  }, [pageOffset, pageOpacity]);
+
+  useEffect(() => {
+    progressValue.value = withTiming(progress, { duration: reduceMotion ? 0 : 700, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System });
+  }, [progress, progressValue, reduceMotion]);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      haloRotation.value = 0;
+      return;
+    }
+    haloRotation.value = withRepeat(
+      withTiming(360, { duration: 18000, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => {
+      haloRotation.value = 0;
+    };
+  }, [haloRotation, reduceMotion]);
+
   const allDone = total > 0 && takenCount === total;
   const remaining = Math.max(0, total - takenCount);
   const grouped = useMemo(() => {
@@ -188,7 +237,8 @@ export default function SupplementsScreen() {
 
   return (
     <TabScreen title="Supplements" subtitle="A little care, every day">
-      <ScrollView
+      <Animated.ScrollView
+        style={pageStyle}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 42 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
@@ -197,7 +247,7 @@ export default function SupplementsScreen() {
           <ErrorState onRetry={() => { setLoading(true); void load(); }} />
         ) : (
           <>
-            <View style={styles.intro}>
+            <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(620)} style={styles.intro}>
               <View style={styles.introCopy}>
                 <Text variant="caption" style={[styles.kicker, { color: colors.primary }]}>YOUR DAILY WELLNESS</Text>
                 <Text variant="display" style={[styles.pageTitle, { color: colors.text }]}>Nourish{ "\n" }yourself.</Text>
@@ -213,16 +263,16 @@ export default function SupplementsScreen() {
   ]}
 >
   <Image
-    source={require("../../assets/images/ringlogo.png")}
+    source={require("../../assets/images/anthrop.png")}
     style={styles.vitaLogo}
     resizeMode="contain"
     accessibilityLabel="Vita logo"
   />
 </View>
-            </View>
+            </Animated.View>
 
-            <View style={[styles.progressCard, { backgroundColor: colors.primary }]}>
-              <View pointerEvents="none" style={[styles.progressOrb, { borderColor: `${onAccent}16` }]} />
+            <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(120).duration(580)} style={[styles.progressCard, { backgroundColor: colors.primary }]}>
+              <Animated.View pointerEvents="none" style={[styles.progressOrb, { borderColor: `${onAccent}16` }, haloStyle]} />
               <View style={styles.progressHeader}>
                 <View>
                   <Text variant="caption" style={[styles.cardEyebrow, { color: `${onAccent}B8` }]}>TODAY’S CONSISTENCY</Text>
@@ -233,7 +283,7 @@ export default function SupplementsScreen() {
                 </View>
               </View>
               <View style={[styles.progressTrack, { backgroundColor: `${onAccent}24` }]}>
-                <View style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: colors.ringExercise }]} />
+                <Animated.View style={[styles.progressFill, { backgroundColor: colors.ringExercise }, progressFillStyle]} />
               </View>
               <View style={styles.progressFooter}>
                 <View>
@@ -241,12 +291,16 @@ export default function SupplementsScreen() {
                   <Text variant="caption" style={{ color: `${onAccent}B8`, marginTop: 3 }}>{total === 0 ? "Add the essentials to begin" : allDone ? "A beautiful commitment to yourself." : `${remaining} ${remaining === 1 ? "step" : "steps"} remaining today`}</Text>
                 </View>
                 <View style={[styles.progressIcon, { backgroundColor: `${onAccent}14` }]}>
-                  <Text style={{ fontSize: 24, color: onAccent }}>{allDone ? "✓" : ""}</Text>
+                  {allDone ? (
+                    <Animated.View entering={reduceMotion ? undefined : ZoomIn.springify().damping(12)}>
+                      <Text style={{ fontSize: 24, color: onAccent }}>✓</Text>
+                    </Animated.View>
+                  ) : null}
                 </View>
               </View>
-            </View>
+            </Animated.View>
 
-            <View style={styles.sectionHeading}>
+            <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(220).duration(500)} style={styles.sectionHeading}>
               <View style={{ flex: 1 }}>
                 <Text variant="heading2" style={{ color: colors.text }}>Your routine</Text>
                 <Text variant="bodySmall" tone="muted" style={styles.sectionCaption}>{total ? "Thoughtfully timed, one day at a time." : "Build a routine that feels right for you."}</Text>
@@ -255,7 +309,7 @@ export default function SupplementsScreen() {
                 <Text style={{ color: colors.surface, fontSize: 20, lineHeight: 22 }}>＋</Text>
                 <Text variant="bodySmall" style={{ color: colors.surface, fontWeight: "700" }}>Add new</Text>
               </Pressable>
-            </View>
+            </Animated.View>
 
             {total === 0 ? (
               <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>
@@ -265,11 +319,16 @@ export default function SupplementsScreen() {
               </View>
             ) : (
               <View style={styles.groupsWrap}>
-                {grouped.map((group) => {
+                {grouped.map((group, groupIndex) => {
                   const meta = GROUP_META[group.name];
                   const groupTaken = group.items.filter((item) => item.takenToday).length;
                   return (
-                    <View key={group.name} style={styles.groupBlock}>
+                    <Animated.View
+                      key={group.name}
+                      entering={reduceMotion ? undefined : FadeInDown.delay(250 + groupIndex * 115).duration(560).springify().damping(19)}
+                      layout={reduceMotion ? undefined : LinearTransition.springify().damping(20)}
+                      style={styles.groupBlock}
+                    >
                       <View style={styles.groupHeader}>
                         <View style={[styles.groupIcon, { backgroundColor: mutedSurface }]}><Text style={[styles.groupSymbol, { color: colors.primary }]}>{meta.symbol}</Text></View>
                         <View style={{ flex: 1, gap: 2 }}>
@@ -282,10 +341,20 @@ export default function SupplementsScreen() {
                         {group.items.map((item, index) => {
                           const taken = !!item.takenToday;
                           return (
-                            <View key={item.id} style={[styles.supplementRow, index < group.items.length - 1 && { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth }]}>
+                            <Animated.View
+                              key={item.id}
+                              entering={reduceMotion ? undefined : FadeInUp.delay(90 + index * 65).duration(430).springify().damping(20)}
+                              exiting={reduceMotion ? undefined : FadeOutUp.duration(190)}
+                              layout={reduceMotion ? undefined : LinearTransition.springify().damping(20)}
+                              style={[styles.supplementRow, index < group.items.length - 1 && { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth }]}
+                            >
                               <Pressable onPress={() => void handleToggle(item.id)} accessibilityRole="checkbox" accessibilityLabel={item.name} accessibilityHint="Mark this supplement as taken" accessibilityState={{ checked: taken }} style={({ pressed }) => [styles.checkHit, { opacity: pressed ? 0.68 : 1 }]}>
                                 <View style={[styles.checkCircle, { borderColor: taken ? colors.ringExercise : colors.borderStrong, backgroundColor: taken ? colors.ringExercise : "transparent" }]}>
-                                  {taken ? <Text style={{ color: onAccent, fontSize: 15, fontWeight: "900" }}>✓</Text> : null}
+                                  {taken ? (
+                                    <Animated.View entering={reduceMotion ? undefined : ZoomIn.springify().damping(11)}>
+                                      <Text style={{ color: onAccent, fontSize: 15, fontWeight: "900" }}>✓</Text>
+                                    </Animated.View>
+                                  ) : null}
                                 </View>
                               </Pressable>
                               <Pressable style={styles.itemCopy} onPress={() => void handleToggle(item.id)} onLongPress={() => setDeleteTarget(item)} delayLongPress={450} accessibilityHint="Tap to mark as taken. Press and hold to delete.">
@@ -300,11 +369,11 @@ export default function SupplementsScreen() {
                               <Pressable onPress={() => setDeleteTarget(item)} accessibilityRole="button" accessibilityLabel={`More options for ${item.name}`} hitSlop={10} style={({ pressed }) => [styles.moreButton, { backgroundColor: pressed ? mutedSurface : "transparent" }]}>
                                 <Text style={{ color: colors.text, fontSize: 21, lineHeight: 22 }}>···</Text>
                               </Pressable>
-                            </View>
+                            </Animated.View>
                           );
                         })}
                       </View>
-                    </View>
+                    </Animated.View>
                   );
                 })}
               </View>
@@ -312,7 +381,7 @@ export default function SupplementsScreen() {
 
             {total > 0 ? (
               <View style={[styles.bottomNote, { backgroundColor: mutedSurface }]}>
-                <Text style={{ color: colors.primary, fontSize: 17 }}>✦</Text>
+                <Text style={{ color: colors.primary, fontSize: 17 }}></Text>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text variant="bodySmall" style={{ color: colors.text, fontWeight: "700" }}>{allDone ? "You did it today." : "Consistency over perfection."}</Text>
                   <Text variant="caption" tone="muted">{allDone ? "Your daily supplement routine is complete." : "Tap the circle when you’ve taken a supplement."}</Text>
@@ -321,13 +390,13 @@ export default function SupplementsScreen() {
             ) : null}
           </>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {/* Add supplement bottom sheet */}
       <Modal visible={showAdd} transparent animationType="slide" onRequestClose={closeAdd} statusBarTranslucent>
         <View style={styles.modalContainer}>
           <Pressable style={styles.backdrop} onPress={closeAdd} accessibilityLabel="Close add supplement" />
-          <View style={[styles.sheet, { backgroundColor: colors.surface, maxHeight: height - insets.top - spacing.md, paddingBottom: (keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 16)) + 8 }]}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInUp.duration(420).springify().damping(18)} style={[styles.sheet, { backgroundColor: colors.surface, maxHeight: height - insets.top - spacing.md, paddingBottom: (keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 16)) + 8 }]}>
             <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg }}>
               <View style={styles.sheetHeading}>
@@ -346,19 +415,24 @@ export default function SupplementsScreen() {
                 <Text variant="bodyMedium" style={{ color: colors.text }}>When do you take it?</Text>
                 <TextField label="Preferred time" placeholder="Choose below or enter a time" value={time} onChangeText={setTime} maxLength={30} />
                 <View style={styles.chips}>
-                  {TIME_PRESETS.map((preset) => {
+                  {TIME_PRESETS.map((preset, index) => {
                     const active = time === preset;
                     return (
-                      <Pressable key={preset} onPress={() => setTime(active ? "" : preset)} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.chip, { backgroundColor: active ? colors.primary : mutedSurface, borderColor: active ? colors.primary : colors.line }]}>
-                        <Text variant="caption" style={{ color: active ? onAccent : colors.text, fontWeight: "700" }}>{preset}</Text>
-                      </Pressable>
+                      <Animated.View
+                        key={preset}
+                        entering={reduceMotion ? undefined : FadeInUp.delay(index * 55).duration(320)}
+                      >
+                        <Pressable onPress={() => setTime(active ? "" : preset)} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.chip, { backgroundColor: active ? colors.primary : mutedSurface, borderColor: active ? colors.primary : colors.line }]}>
+                          <Text variant="caption" style={{ color: active ? onAccent : colors.text, fontWeight: "700" }}>{preset}</Text>
+                        </Pressable>
+                      </Animated.View>
                     );
                   })}
                 </View>
               </View>
               <Button label={saving ? "Saving…" : "Save to my routine"} onPress={() => void handleAdd()} disabled={!canSave} loading={saving} />
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
@@ -366,7 +440,7 @@ export default function SupplementsScreen() {
       <Modal visible={!!deleteTarget} transparent animationType="fade" onRequestClose={() => !deleting && setDeleteTarget(null)} statusBarTranslucent>
         <View style={styles.dialogOverlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => !deleting && setDeleteTarget(null)} accessibilityLabel="Cancel delete" />
-          <View style={[styles.dialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(360).springify().damping(18)} style={[styles.dialog, { backgroundColor: colors.surface, borderColor: colors.line }]}>
             <View style={[styles.dialogIcon, { backgroundColor: `${colors.red ?? "#C94B4B"}18` }]}><Text style={{ color: colors.red ?? "#C94B4B", fontSize: 25, fontWeight: "600" }}>×</Text></View>
             <Text variant="heading2" style={{ color: colors.text }}>Remove supplement?</Text>
             <Text variant="bodySmall" tone="muted" style={styles.dialogMessage}>{deleteTarget ? `${deleteTarget.name} will be removed from your daily routine.` : "This supplement will be removed from your daily routine."} This can’t be undone.</Text>
@@ -376,18 +450,23 @@ export default function SupplementsScreen() {
                 {deleting ? <ActivityIndicator color={colors.white} /> : <Text variant="bodyMedium" style={{ color: colors.white, fontWeight: "800" }}>Remove</Text>}
               </Pressable>
             </View>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
       {/* In-app feedback */}
       <Modal visible={!!feedback} transparent animationType="fade" onRequestClose={() => setFeedback(null)} statusBarTranslucent>
         <Pressable style={styles.feedbackOverlay} onPress={() => setFeedback(null)}>
-          <Pressable onPress={() => setFeedback(null)} style={[styles.feedbackCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-            <View style={[styles.feedbackMark, { backgroundColor: feedback?.kind === "success" ? colors.ringExercise : (colors.red ?? colors.primary) }]}><Text style={{ color: onAccent, fontWeight: "900" }}>{feedback?.kind === "success" ? "✓" : "!"}</Text></View>
+          <Animated.View entering={reduceMotion ? undefined : FadeInUp.duration(360).springify().damping(18)} style={[styles.feedbackCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+            <Animated.View
+              entering={reduceMotion ? undefined : ZoomIn.springify().damping(12)}
+              style={[styles.feedbackMark, { backgroundColor: feedback?.kind === "success" ? colors.ringExercise : (colors.red ?? colors.primary) }]}
+            >
+              <Text style={{ color: onAccent, fontWeight: "900" }}>{feedback?.kind === "success" ? "✓" : "!"}</Text>
+            </Animated.View>
             <View style={styles.feedbackCopy}><Text variant="bodyMedium" style={{ color: colors.text }}>{feedback?.title ?? ""}</Text><Text variant="bodySmall" tone="secondary">{feedback?.message ?? ""}</Text></View>
             <Text variant="bodyMedium" style={{ color: colors.text }}>×</Text>
-          </Pressable>
+          </Animated.View>
         </Pressable>
       </Modal>
     </TabScreen>

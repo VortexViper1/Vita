@@ -7,6 +7,7 @@ import {
 } from "react-native-health-connect";
 
 import { supabase } from "../lib/supabase";
+import { upsertDeviceHealthMetrics } from "./dailyHealthMetrics";
 
 import type {
   ActivityData,
@@ -24,6 +25,7 @@ export interface HealthDataSource {
   getHydration?: () => Promise<HydrationData>;
   getSleep?: () => Promise<SleepData>;
   getBody?: () => Promise<BodyData>;
+  syncDeviceMetricsToStaging?: () => Promise<void>;
 }
 
 const GOALS = { steps: 10000, waterMl: 2500, sleepMin: 480 } as const;
@@ -250,9 +252,26 @@ async function getActivity(): Promise<ActivityData> {
     activeKcal: undefined,
   }));
 
+  const week = await Promise.all(Array.from({ length: 7 }, async (_, index) => {
+    const from = daysAgo(6 - index);
+    const to = new Date(from);
+    to.setDate(to.getDate() + 1);
+    const end = to > new Date() ? new Date() : to;
+    const [stepDay, distanceDay, kcalDay] = await Promise.all([
+      aggregate("Steps", from, end),
+      aggregate("Distance", from, end),
+      aggregate("ActiveCaloriesBurned", from, end),
+    ]);
+    const daySteps = num(stepDay?.COUNT_TOTAL);
+    const meters = num(distanceDay?.DISTANCE?.inMeters ?? (distanceDay?.DISTANCE?.inKilometers != null ? num(distanceDay.DISTANCE.inKilometers) * 1000 : 0));
+    const kcal = num(kcalDay?.ACTIVE_CALORIES_TOTAL?.inKilocalories ?? (kcalDay?.ACTIVE_CALORIES_TOTAL?.inCalories != null ? num(kcalDay.ACTIVE_CALORIES_TOTAL.inCalories) / 1000 : 0));
+    return { metric_date: localDate(from), steps: Math.round(daySteps), distance_km: meters / 1000, active_kcal: kcal };
+  }));
+
   return {
     steps,
     stepGoal: GOALS.steps,
+    week: week.map((row) => ({ date: row.metric_date, value: row.steps ?? 0 })),
     distanceKm,
     activeKcal,
     activeKcalSource: hasMeasuredCalories
@@ -318,6 +337,7 @@ async function getHydration(): Promise<HydrationData> {
     value: entry.value + (manualByDate.get(entry.date) ?? 0),
   }));
 
+
   // Manual logs are separate from Health Connect records, so add both sources.
   return {
     intakeMl: healthMl + manualTodayMl,
@@ -328,8 +348,8 @@ async function getHydration(): Promise<HydrationData> {
 
 async function getSleep(): Promise<SleepData> {
   const now = new Date();
-  const from = daysAgo(1);
-  from.setHours(18, 0, 0, 0);
+  const from = daysAgo(6);
+  from.setHours(0, 0, 0, 0);
 
   // Health Connect and manual journal entries are independent sources.
   // Load them together so the dashboard and every useSleep() consumer agree.
@@ -378,7 +398,7 @@ async function getSleep(): Promise<SleepData> {
         .gte("sleep_date", localDate(from))
         .lte("sleep_date", localDate(now))
         .order("sleep_date", { ascending: false })
-        .limit(30);
+        .limit(100);
 
       if (error) {
         console.warn(
@@ -418,6 +438,18 @@ async function getSleep(): Promise<SleepData> {
   const latest = candidates.sort((a, b) => b.end - a.end)[0];
 
   const durationMin = latest?.durationMin ?? 0;
+  const sleepByDate = new Map<string, number>();
+  for (const candidate of candidates) {
+    const date = localDate(new Date(candidate.start));
+    // Manual journal entry takes priority for a given sleep-start date.
+    const existingManual = sleepByDate.get(`manual:${date}`);
+    if (candidate.source === "manual") sleepByDate.set(`manual:${date}`, candidate.durationMin);
+    else if (existingManual === undefined) sleepByDate.set(`health:${date}`, candidate.durationMin);
+  }
+  const sleepWeek = Array.from({ length: 7 }, (_, index) => {
+    const date = localDate(daysAgo(6 - index));
+    return { metric_date: date, sleep_minutes: sleepByDate.get(`manual:${date}`) ?? sleepByDate.get(`health:${date}`) };
+  });
 
   return {
     durationMin,
@@ -543,6 +575,7 @@ async function getNutrition(): Promise<NutritionData> {
     }
   }
 
+
   return {
     calories: healthCalories + manual.calories,
     proteinG: healthProtein + manual.proteinG,
@@ -574,6 +607,82 @@ async function getDailyScore(): Promise<DailyScore> {
   };
 }
 
+
+/**
+ * Collects the already-computed daily summaries and stages them in one batch.
+ * Resource loaders above are read-only; only this coordinator writes staging data.
+ */
+async function syncDeviceMetricsToStaging(): Promise<void> {
+  const [activity, hydration, sleep, body, nutrition] = await Promise.all([
+    getActivity(),
+    getHydration(),
+    getSleep(),
+    getBody(),
+    getNutrition(),
+  ]);
+
+  const byDate = new Map<string, Record<string, unknown>>();
+  const rowFor = (metricDate: string) => {
+    const existing = byDate.get(metricDate) ?? { metric_date: metricDate };
+    byDate.set(metricDate, existing);
+    return existing;
+  };
+  const putPositive = (row: Record<string, unknown>, key: string, value: unknown) => {
+    const parsed = Number(value);
+    // A missing permission/provider result commonly appears as zero. Do not
+    // replace a previously staged valid value with that ambiguous zero.
+    if (Number.isFinite(parsed) && parsed > 0) row[key] = parsed;
+  };
+
+  for (const item of (activity as any).week ?? []) {
+    putPositive(rowFor(String(item.date)), "steps", item.value);
+  }
+  const today = localDate(new Date());
+  const todayActivity = rowFor(today);
+  putPositive(todayActivity, "steps", (activity as any).steps);
+  putPositive(todayActivity, "distance_km", (activity as any).distanceKm);
+  putPositive(todayActivity, "active_kcal", (activity as any).activeKcal);
+
+  for (const item of (hydration as any).week ?? []) {
+    putPositive(rowFor(String(item.date)), "water_ml", item.value);
+  }
+  putPositive(rowFor(today), "water_ml", (hydration as any).intakeMl);
+
+  for (const item of (body as any).history ?? []) {
+    putPositive(rowFor(String(item.date)), "weight_kg", item.value);
+  }
+
+  const sleepDate = (sleep as any).bedtime
+    ? localDate(new Date((sleep as any).bedtime))
+    : today;
+  const sleepMinutes = Number((sleep as any).durationMin);
+  if (Number.isFinite(sleepMinutes) && sleepMinutes > 0) {
+    rowFor(sleepDate).sleep_minutes = Math.round(sleepMinutes);
+  }
+
+  for (const item of (nutrition as any).week ?? []) {
+    putPositive(rowFor(String(item.date)), "calories_kcal", item.value);
+  }
+  const todayNutrition = rowFor(today);
+  putPositive(todayNutrition, "calories_kcal", (nutrition as any).calories);
+  putPositive(todayNutrition, "protein_g", (nutrition as any).proteinG);
+  putPositive(todayNutrition, "carbs_g", (nutrition as any).carbsG);
+  putPositive(todayNutrition, "fat_g", (nutrition as any).fatG);
+
+  const metrics = [...byDate.entries()]
+    .filter(([, row]) => Object.keys(row).some((key) => key !== "metric_date"))
+    .map(([, row]) => ({ ...row, source: "health_connect" as const }));
+
+  await upsertDeviceHealthMetrics(metrics as any);
+
+  // Once completed sleep is available, immediately patch that night's sleep
+  // field in the final daily table without replacing its other metrics.
+  if (sleepMinutes > 0) {
+    const { error } = await supabase.rpc("apply_staged_sleep_metric", { d: sleepDate });
+    if (error) throw error;
+  }
+}
+
 export const healthDataSource: HealthDataSource = {
   getDailyScore,
   getActivity,
@@ -581,6 +690,7 @@ export const healthDataSource: HealthDataSource = {
   getHydration,
   getSleep,
   getBody,
+  syncDeviceMetricsToStaging,
 };
 function estimateWalkingCalories(
   weightKg: number | undefined,

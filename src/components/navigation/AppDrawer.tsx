@@ -1,15 +1,9 @@
-import React, {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import {
-  Image,
-} from "react-native";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -43,13 +37,11 @@ import {
   toPathname,
 } from "./navItems";
 
-// Re-export existing navigation items.
 export type { NavItem } from "./navItems";
 
 export {
   advancedItems,
   coreItems,
-  dailyItems,
   overviewItem,
   settingsItem,
 } from "./navItems";
@@ -59,31 +51,29 @@ interface AppDrawerProps {
   onClose: () => void;
 }
 
-const ANIMATION_MS = 240;
-const NAVIGATE_CLOSE_DELAY_MS = ANIMATION_MS + 20;
+const ANIMATION_MS = 280;
+const NAVIGATE_CLOSE_DELAY_MS = ANIMATION_MS + 30;
 
 export default function AppDrawer({
   visible,
   onClose,
 }: AppDrawerProps) {
-  const { colors } = useTheme();
+  const { colors, resolvedMode } = useTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
-
   const go = useTransitionNavigate();
 
-  const drawerWidth = Math.min(width * 0.84, 360);
+  const dark = resolvedMode === "dark";
+  const drawerWidth = Math.min(width * 0.86, 360);
 
   const progress = useRef(new Animated.Value(0)).current;
-
   const navigateTimeout =
     useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isMounted, setIsMounted] = useState(visible);
 
-  // DRAWER ANIMATION
-
+  // Keep the modal mounted until the closing animation finishes.
   useEffect(() => {
     if (visible) {
       setIsMounted(true);
@@ -92,7 +82,9 @@ export default function AppDrawer({
     const animation = Animated.timing(progress, {
       toValue: visible ? 1 : 0,
       duration: ANIMATION_MS,
-      easing: Easing.out(Easing.cubic),
+      easing: visible
+        ? Easing.out(Easing.cubic)
+        : Easing.in(Easing.cubic),
       useNativeDriver: true,
     });
 
@@ -102,13 +94,10 @@ export default function AppDrawer({
       }
     });
 
-    return () => {
-      animation.stop();
-    };
+    return () => animation.stop();
   }, [visible, progress]);
 
-  // CLEANUP
-
+  // Clean up pending navigation.
   useEffect(() => {
     return () => {
       if (navigateTimeout.current) {
@@ -116,8 +105,6 @@ export default function AppDrawer({
       }
     };
   }, []);
-
-  // SIDEBAR NAVIGATION
 
   const navigate = useCallback(
     (route: Href) => {
@@ -149,6 +136,16 @@ export default function AppDrawer({
     outputRange: [0, 1],
   });
 
+  const contentOpacity = progress.interpolate({
+    inputRange: [0, 0.45, 1],
+    outputRange: [0.65, 0.9, 1],
+  });
+
+  const contentTranslateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [12, 0],
+  });
+
   return (
     <Modal
       visible={isMounted}
@@ -162,11 +159,15 @@ export default function AppDrawer({
         accessibilityViewIsModal
         onAccessibilityEscape={onClose}
       >
+        {/* Backdrop */}
         <Animated.View
           pointerEvents="none"
           style={[
             styles.backdrop,
-            { backgroundColor: colors.scrim, opacity: backdropOpacity },
+            {
+              backgroundColor: colors.scrim,
+              opacity: backdropOpacity,
+            },
           ]}
         />
 
@@ -177,6 +178,7 @@ export default function AppDrawer({
           importantForAccessibility="no"
         />
 
+        {/* Drawer surface */}
         <Animated.View
           style={[
             styles.drawer,
@@ -190,115 +192,149 @@ export default function AppDrawer({
             },
           ]}
         >
+          {/* Ambient lighting */}
           <LinearGradient
             pointerEvents="none"
-            colors={[colors.glowTop, "transparent"]}
+            colors={[
+              colors.glowTop,
+              dark ? "rgba(69,240,172,0.035)" : "rgba(19,166,107,0.025)",
+              "transparent",
+            ]}
+            locations={[0, 0.45, 1]}
             style={styles.glow}
           />
 
-          {/* HEADER */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={[
+              colors.glassHighlight,
+              "transparent",
+            ]}
+            style={styles.topHighlight}
+          />
 
-          <View style={styles.header}>
-            <View style={styles.brandRow}>
-<View style={styles.header}>
-  <View style={styles.brandRow}>
-    <View style={styles.brandMark}>
-      <Image
-        source={require("../../../assets/images/ringlogo.png")}
-        style={styles.brandLogo}
-        resizeMode="contain"
-      />
-    </View>
-
-    {/* Keep the rest of your brand row here */}
-  </View>
-</View>
-
-              <View>
-                <Text variant="heading2">Vita</Text>
-
-                <Text
-                  variant="label"
-                  tone="muted"
-                  style={styles.tagline}
-                >
-                  A daily record
-                </Text>
-              </View>
-            </View>
-
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close menu"
-              style={({ pressed }) => [
-                styles.closeButton,
-                {
-                  backgroundColor: pressed
-                    ? colors.surfaceAlt
-                    : colors.glassFill,
-                  borderColor: colors.glassBorder,
-                },
-              ]}
-            >
-              <Ionicons
-                name="close"
-                size={20}
-                color={colors.textSecondary}
-              />
-            </Pressable>
-          </View>
-
-          {/* NAVIGATION ITEMS */}
-
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <NavRow
-              item={overviewItem}
-              active={isNavItemActive(overviewItem, pathname)}
-              onPress={navigate}
-            />
-
-            {navSections.map((section) => (
-              <View key={section.title} style={styles.group}>
-                <Text
-                  variant="label"
-                  tone="muted"
-                  accessibilityRole="header"
-                  style={styles.groupTitle}
-                >
-                  {section.title}
-                </Text>
-
-                {section.items.map((item) => (
-                  <NavRow
-                    key={item.label}
-                    item={item}
-                    active={isNavItemActive(item, pathname)}
-                    onPress={navigate}
-                  />
-                ))}
-              </View>
-            ))}
-          </ScrollView>
-
-          {/* SETTINGS */}
-
-          <View
+          <Animated.View
             style={[
-              styles.bottom,
-              { borderTopColor: colors.line },
+              styles.content,
+              {
+                opacity: contentOpacity,
+                transform: [{ translateY: contentTranslateY }],
+              },
             ]}
           >
-            <NavRow
-              item={settingsItem}
-              active={isNavItemActive(settingsItem, pathname)}
-              onPress={navigate}
+            {/* Header */}
+            <View style={styles.header}>
+              <View style={styles.brandRow}>
+                <View
+                  style={[
+                    styles.brandMark,
+                    {
+                      backgroundColor: colors.surfaceAlt,
+                      borderColor: colors.glassBorder,
+                    },
+                  ]}
+                >
+                  <Image
+                    source={require("../../../assets/images/anthrop.png")}
+                    style={styles.brandLogo}
+                    resizeMode="contain"
+                  />
+                </View>
+
+                <View style={styles.brandCopy}>
+                  <Text variant="heading2">Anthrop</Text>
+
+                  <Text
+                    variant="label"
+                    tone="muted"
+                    style={styles.tagline}
+                  >
+                    A daily record
+                  </Text>
+                </View>
+              </View>
+
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close menu"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  {
+                    backgroundColor: pressed
+                      ? colors.surfaceAlt
+                      : colors.glassFill,
+                    borderColor: colors.glassBorder,
+                    transform: [{ scale: pressed ? 0.92 : 1 }],
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="close"
+                  size={20}
+                  color={colors.textSecondary}
+                />
+              </Pressable>
+            </View>
+
+            <View
+              style={[
+                styles.headerDivider,
+                { backgroundColor: colors.glassBorder },
+              ]}
             />
-          </View>
+
+            {/* Navigation */}
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <NavRow
+                item={overviewItem}
+                active={isNavItemActive(overviewItem, pathname)}
+                onPress={navigate}
+              />
+
+              {navSections.map((section) => (
+                <View key={section.title} style={styles.group}>
+                  <Text
+                    variant="label"
+                    tone="muted"
+                    accessibilityRole="header"
+                    style={styles.groupTitle}
+                  >
+                    {section.title}
+                  </Text>
+
+                  {section.items.map((item) => (
+                    <NavRow
+                      key={item.label}
+                      item={item}
+                      active={isNavItemActive(item, pathname)}
+                      onPress={navigate}
+                    />
+                  ))}
+                </View>
+              ))}
+            </ScrollView>
+
+            {/* Settings */}
+            <View
+              style={[
+                styles.bottom,
+                { borderTopColor: colors.glassBorder },
+              ]}
+            >
+              <NavRow
+                item={settingsItem}
+                active={isNavItemActive(settingsItem, pathname)}
+                onPress={navigate}
+              />
+            </View>
+          </Animated.View>
         </Animated.View>
       </View>
     </Modal>
@@ -323,6 +359,16 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: radius.card,
     paddingHorizontal: spacing.lg,
     overflow: "hidden",
+    elevation: 24,
+    shadowColor: "#000000",
+    shadowOffset: { width: 8, height: 0 },
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+  },
+
+  content: {
+    flex: 1,
+    minHeight: 0,
   },
 
   glow: {
@@ -330,14 +376,22 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 220,
+    height: 260,
+  },
+
+  topHighlight: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
   },
 
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
     paddingLeft: spacing.xs,
   },
 
@@ -345,24 +399,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
+    flex: 1,
   },
 
-brandMark: {
-  width: 42,
-  height: 42,
-  borderRadius: 13,
-  overflow: "hidden",
-  alignItems: "center",
-  justifyContent: "center",
-},
+  brandMark: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    borderWidth: borderWidth.thin,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
-brandLogo: {
-  width: "100%",
-  height: "100%",
-},
+  brandLogo: {
+    width: "100%",
+    height: "100%",
+  },
+
+  brandCopy: {
+    flex: 1,
+  },
 
   tagline: {
-    marginTop: 2,
+    marginTop: 3,
   },
 
   closeButton: {
@@ -372,6 +432,11 @@ brandLogo: {
     borderWidth: borderWidth.thin,
     alignItems: "center",
     justifyContent: "center",
+  },
+
+  headerDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginBottom: spacing.xl,
   },
 
   scroll: {
@@ -387,12 +452,12 @@ brandLogo: {
   },
 
   groupTitle: {
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
   },
 
   bottom: {
     borderTopWidth: borderWidth.hairline,
-    paddingTop: spacing.sm,
+    paddingTop: spacing.md,
   },
 });

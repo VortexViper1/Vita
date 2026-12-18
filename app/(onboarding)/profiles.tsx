@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import Animated, { FadeInDown, FadeInRight, FadeInUp, LinearTransition, ZoomIn, useReducedMotion } from "react-native-reanimated";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { useTransitionNavigate } from "../../src/components/navigation/Transitionprovider";
@@ -168,6 +169,8 @@ function validate(values: ProfileValues): FormErrors {
 
 export default function ProfilesScreen() {
   const router = useRouter();
+  const go = useTransitionNavigate();
+  const reduceMotion = Boolean(useReducedMotion());
 
   const [biologicalSex, setBiologicalSex] = useState<BiologicalSex | null>(null);
   const [unitSystem, setUnitSystem] = useState<UnitSystem>("metric");
@@ -278,10 +281,9 @@ export default function ProfilesScreen() {
       weightInputRef.current?.focus();
       return;
     }
-    const go = useTransitionNavigate();
     // Note: profile values are not persisted anywhere yet.
     go("/goals");
-  }, [errors, router]);
+  }, [errors, go]);
 
   const dateInvalid = Boolean(showError("dateOfBirth"));
 
@@ -293,106 +295,118 @@ export default function ProfilesScreen() {
       onBack={handleBack}
       footer={<Button label="Continue" onPress={handleContinue} />}
     >
-      <View style={styles.form}>
-        <FieldGroup label="Biological sex" error={showError("biologicalSex")}>
-          <SegmentedControl
-            options={SEX_OPTIONS}
-            value={biologicalSex}
-            onChange={setBiologicalSex}
-            accessibilityLabel="Biological sex"
-          />
-        </FieldGroup>
-
-        <FieldGroup label="Date of birth" error={showError("dateOfBirth")}>
-          <View style={styles.dateRow}>
-            <View style={styles.dateShort}>
-              <TextField
-                label="Day of birth"
-                inputRef={dayInputRef}
-                value={day}
-                onChangeText={handleDayChange}
-                invalid={dateInvalid}
-                placeholder="DD"
-                keyboardType="number-pad"
-                maxLength={2}
-                textAlign="center"
-                returnKeyType="next"
-                onSubmitEditing={() => monthInputRef.current?.focus()}
-              />
-            </View>
-            <View style={styles.dateShort}>
-              <TextField
-                label="Month of birth"
-                inputRef={monthInputRef}
-                value={month}
-                onChangeText={handleMonthChange}
-                invalid={dateInvalid}
-                placeholder="MM"
-                keyboardType="number-pad"
-                maxLength={2}
-                textAlign="center"
-                returnKeyType="next"
-                onSubmitEditing={() => yearInputRef.current?.focus()}
-              />
-            </View>
-            <View style={styles.dateLong}>
-              <TextField
-                label="Year of birth"
-                inputRef={yearInputRef}
-                value={year}
-                onChangeText={handleYearChange}
-                invalid={dateInvalid}
-                placeholder="YYYY"
-                keyboardType="number-pad"
-                maxLength={4}
-                textAlign="center"
-                returnKeyType="next"
-                onSubmitEditing={() => heightInputRef.current?.focus()}
-              />
-            </View>
-          </View>
-        </FieldGroup>
-
-        <FieldGroup label="Units">
-          <SegmentedControl
-            options={UNIT_OPTIONS}
-            value={unitSystem}
-            onChange={handleUnitChange}
-            accessibilityLabel="Units"
-          />
-        </FieldGroup>
-
-        <View style={styles.measureRow}>
-          <View style={styles.measureItem}>
-            <TextField
-              label="Height"
-              suffix={limits.height.unit}
-              inputRef={heightInputRef}
-              value={height}
-              onChangeText={(text) => setHeight(sanitizeDecimal(text))}
-              error={showError("height")}
-              placeholder={PLACEHOLDERS[unitSystem].height}
-              keyboardType="decimal-pad"
-              returnKeyType="next"
-              onSubmitEditing={() => weightInputRef.current?.focus()}
+      <Animated.View
+        entering={reduceMotion ? undefined : FadeInUp.duration(650).springify().damping(19)}
+        layout={reduceMotion ? undefined : LinearTransition.springify().damping(22)}
+        style={styles.form}
+      >
+        <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(90).duration(480)} layout={reduceMotion ? undefined : LinearTransition.springify().damping(22)}>
+          <FieldGroup label="Biological sex" error={showError("biologicalSex")}>
+            <SegmentedControl
+              options={SEX_OPTIONS}
+              value={biologicalSex}
+              onChange={setBiologicalSex}
+              accessibilityLabel="Biological sex"
             />
-          </View>
-          <View style={styles.measureItem}>
-            <TextField
-              label="Weight"
-              suffix={limits.weight.unit}
-              inputRef={weightInputRef}
-              value={weight}
-              onChangeText={(text) => setWeight(sanitizeDecimal(text))}
-              error={showError("weight")}
-              placeholder={PLACEHOLDERS[unitSystem].weight}
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-              onSubmitEditing={handleContinue}
+          </FieldGroup>
+        </Animated.View>
+
+        <Animated.View entering={reduceMotion ? undefined : FadeInRight.delay(180).duration(500)} layout={reduceMotion ? undefined : LinearTransition.springify().damping(22)}>
+          <FieldGroup label="Date of birth" error={showError("dateOfBirth")}>
+            <View style={styles.dateRow}>
+              <View style={styles.dateShort}>
+                <TextField
+                  label="Day of birth"
+                  inputRef={dayInputRef}
+                  value={day}
+                  onChangeText={handleDayChange}
+                  invalid={dateInvalid}
+                  placeholder="DD"
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  textAlign="center"
+                  returnKeyType="next"
+                  onSubmitEditing={() => monthInputRef.current?.focus()}
+                />
+              </View>
+              <View style={styles.dateShort}>
+                <TextField
+                  label="Month of birth"
+                  inputRef={monthInputRef}
+                  value={month}
+                  onChangeText={handleMonthChange}
+                  invalid={dateInvalid}
+                  placeholder="MM"
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  textAlign="center"
+                  returnKeyType="next"
+                  onSubmitEditing={() => yearInputRef.current?.focus()}
+                />
+              </View>
+              <View style={styles.dateLong}>
+                <TextField
+                  label="Year of birth"
+                  inputRef={yearInputRef}
+                  value={year}
+                  onChangeText={handleYearChange}
+                  invalid={dateInvalid}
+                  placeholder="YYYY"
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  textAlign="center"
+                  returnKeyType="next"
+                  onSubmitEditing={() => heightInputRef.current?.focus()}
+                />
+              </View>
+            </View>
+          </FieldGroup>
+        </Animated.View>
+
+        <Animated.View entering={reduceMotion ? undefined : ZoomIn.delay(270).duration(460).springify().damping(18)} layout={reduceMotion ? undefined : LinearTransition.springify().damping(22)}>
+          <FieldGroup label="Units">
+            <SegmentedControl
+              options={UNIT_OPTIONS}
+              value={unitSystem}
+              onChange={handleUnitChange}
+              accessibilityLabel="Units"
             />
+          </FieldGroup>
+        </Animated.View>
+
+        <Animated.View entering={reduceMotion ? undefined : FadeInRight.delay(360).duration(520)} layout={reduceMotion ? undefined : LinearTransition.springify().damping(22)}>
+          <View style={styles.measureRow}>
+            <View style={styles.measureItem}>
+              <TextField
+                label="Height"
+                suffix={limits.height.unit}
+                inputRef={heightInputRef}
+                value={height}
+                onChangeText={(text) => setHeight(sanitizeDecimal(text))}
+                error={showError("height")}
+                placeholder={PLACEHOLDERS[unitSystem].height}
+                keyboardType="decimal-pad"
+                returnKeyType="next"
+                onSubmitEditing={() => weightInputRef.current?.focus()}
+              />
+            </View>
+            <View style={styles.measureItem}>
+              <TextField
+                label="Weight"
+                suffix={limits.weight.unit}
+                inputRef={weightInputRef}
+                value={weight}
+                onChangeText={(text) => setWeight(sanitizeDecimal(text))}
+                error={showError("weight")}
+                placeholder={PLACEHOLDERS[unitSystem].weight}
+                keyboardType="decimal-pad"
+                returnKeyType="done"
+                onSubmitEditing={handleContinue}
+              />
+            </View>
           </View>
-        </View>
-      </View>
+        </Animated.View>
+      </Animated.View>
     </OnboardingScreen>
   );
 }
@@ -400,6 +414,7 @@ export default function ProfilesScreen() {
 const styles = StyleSheet.create({
   form: {
     gap: spacing.xl,
+    paddingBottom: spacing.lg,
   },
   dateRow: {
     flexDirection: "row",

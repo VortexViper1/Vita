@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  Easing,
   Image,
   InteractionManager,
   Keyboard,
@@ -14,6 +15,15 @@ import {
   TextInput,
   View,
 } from "react-native";
+import Reanimated, {
+  FadeIn,
+  FadeInDown,
+  FadeInRight,
+  FadeOut,
+  LinearTransition,
+  ReduceMotion,
+  ZoomIn,
+} from "react-native-reanimated";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -49,6 +59,20 @@ const SLOTS: { key: PhotoSlot; label: string }[] = [
 
 // Dim layer behind dialogs. Scrims are the one colour that isn't themed.
 const SCRIM = "rgba(0,0,0,0.5)";
+
+const sectionReveal = (delay: number) =>
+  FadeInDown.delay(delay)
+    .duration(520)
+    .springify()
+    .damping(19)
+    .reduceMotion(ReduceMotion.System);
+
+const itemReveal = (delay: number) =>
+  FadeInRight.delay(delay)
+    .duration(420)
+    .springify()
+    .damping(20)
+    .reduceMotion(ReduceMotion.System);
 
 type PhotoAction = "camera" | "library" | "remove";
 type WeightEntry = { date: string; value: number };
@@ -87,9 +111,22 @@ function changeFromPrevious(
 function BodyContent({ data }: { data: BodyData }) {
   const t = useSemanticColors();
   const styles = useMemo(() => createStyles(t), [t]);
+  const screenMotion = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const entrance = Animated.timing(screenMotion, {
+      toValue: 1,
+      duration: 460,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    entrance.start();
+    return () => entrance.stop();
+  }, [screenMotion]);
 
   // The weight dialog glides up with the keyboard instead of jumping.
   const weightDialogPadding = useAnimatedKeyboardPadding(24, 24);
+  const heightDialogPadding = useAnimatedKeyboardPadding(24, 24);
   const [photos, setPhotos] = useState<ProgressPhotos>({});
   const [active, setActive] = useState(0);
   const [photoMenuVisible, setPhotoMenuVisible] = useState(false);
@@ -106,6 +143,10 @@ function BodyContent({ data }: { data: BodyData }) {
   const [pendingDelete, setPendingDelete] = useState<WeightEntry | null>(null);
   const [deletingDate, setDeletingDate] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState("");
+  const [heightCm, setHeightCm] = useState<number | null>(null);
+  const [heightInput, setHeightInput] = useState("");
+  const [heightModalVisible, setHeightModalVisible] = useState(false);
+  const [savingHeight, setSavingHeight] = useState(false);
 
   const slot = SLOTS[active];
   const activePhoto = photos[slot.key];
@@ -127,6 +168,33 @@ function BodyContent({ data }: { data: BodyData }) {
     return () => {
       mounted = false;
     };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadHeight() {
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        const user = sessionData.session?.user;
+        if (!user) return;
+        const { data: profile, error } = await supabase
+          .from("profiles")
+          .select("height_cm")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (error) throw error;
+        const value = profile?.height_cm == null ? null : Number(profile.height_cm);
+        if (!cancelled && value !== null && Number.isFinite(value)) {
+          setHeightCm(value);
+          setHeightInput(String(value));
+        }
+      } catch (loadError) {
+        console.warn("Height could not be loaded:", loadError);
+      }
+    }
+    void loadHeight();
+    return () => { cancelled = true; };
   }, []);
 
   const healthEntries = useMemo(
@@ -265,8 +333,8 @@ function BodyContent({ data }: { data: BodyData }) {
     Alert.alert(
       hasSynced ? "Health sync" : "No measurements synced",
       Platform.OS === "ios"
-        ? "Vīta reads weight from Apple Health when Body Mass access is allowed. Open the Health app, check your Weight records and Vīta's read permission, then return and refresh."
-        : "Vīta reads weight from Health Connect when Body Mass access is allowed. Open Health Connect, check app permissions and make sure a connected app has saved a Weight record, then return and refresh.",
+        ? "Anthrop reads weight from Apple Health when Body Mass access is allowed. Open the Health app, check your Weight records and Anthrop's read permission, then return and refresh."
+        : "Anthrop reads weight from Health Connect when Body Mass access is allowed. Open Health Connect, check app permissions and make sure a connected app has saved a Weight record, then return and refresh.",
       [{ text: "OK" }],
     );
   }
@@ -333,6 +401,92 @@ function BodyContent({ data }: { data: BodyData }) {
     } finally {
       setSavingWeight(false);
     }
+  }
+
+  async function saveHeight() {
+    const value = Number(heightInput.trim().replace(",", "."));
+    if (!heightInput.trim() || !Number.isFinite(value) || value < 50 || value > 300) {
+      Alert.alert("Check your height", "Enter a valid height between 50 and 300 cm.");
+      return;
+    }
+    try {
+      setSavingHeight(true);
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const user = sessionData.session?.user;
+      if (!user) throw new Error("Please sign in before saving your height.");
+      const rounded = Math.round(value * 10) / 10;
+      const { data: savedProfile, error } = await supabase
+        .from("profiles")
+        .update({ height_cm: rounded })
+        .eq("id", user.id)
+        .select("height_cm")
+        .maybeSingle();
+      if (error) throw error;
+      if (!savedProfile) {
+        throw new Error("Height wasn't saved. Check your profiles table UPDATE policy.");
+      }
+      setHeightCm(rounded);
+      setHeightInput(String(rounded));
+      Keyboard.dismiss();
+      setHeightModalVisible(false);
+      setSuccessMessage("Height saved");
+    } catch (saveError) {
+      Alert.alert("Couldn't save height", saveError instanceof Error ? saveError.message : "Please try again.");
+    } finally {
+      setSavingHeight(false);
+    }
+  }
+
+  async function deleteHeight() {
+    if (heightCm === null || savingHeight) return;
+
+    Alert.alert(
+      "Delete saved height?",
+      "Your height will be removed from your profile. BMI and height-based distance estimates will no longer be available until you add it again.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                setSavingHeight(true);
+                const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+                if (sessionError) throw sessionError;
+                const user = sessionData.session?.user;
+                if (!user) throw new Error("Please sign in before deleting your height.");
+
+                const { data: updatedProfile, error } = await supabase
+                  .from("profiles")
+                  .update({ height_cm: null })
+                  .eq("id", user.id)
+                  .select("height_cm")
+                  .maybeSingle();
+                if (error) throw error;
+                if (!updatedProfile) {
+                  throw new Error("Height wasn't deleted. Check your profiles table UPDATE policy.");
+                }
+
+                setHeightCm(null);
+                setHeightInput("");
+                Keyboard.dismiss();
+                setHeightModalVisible(false);
+                setSuccessMessage("Height deleted");
+              } catch (deleteError) {
+                Alert.alert(
+                  "Couldn't delete height",
+                  deleteError instanceof Error ? deleteError.message : "Please try again.",
+                );
+              } finally {
+                setSavingHeight(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
   }
 
   async function confirmDeleteWeight() {
@@ -458,11 +612,64 @@ function BodyContent({ data }: { data: BodyData }) {
   const latestChange = latest
     ? changeFromPrevious(latest.value, entries[1]?.value)
     : undefined;
+  const bmi = latest && heightCm ? latest.value / ((heightCm / 100) ** 2) : null;
+  const bmiLabel = bmi === null
+    ? "Add height and weight to calculate"
+    : bmi < 18.5 ? "Underweight"
+      : bmi < 25 ? "Healthy range"
+        : bmi < 30 ? "Overweight" : "Obesity range";
 
   return (
-    <View style={styles.screen}>
+    <Animated.View
+      style={[
+        styles.screen,
+        {
+          opacity: screenMotion,
+          transform: [
+            {
+              translateY: screenMotion.interpolate({
+                inputRange: [0, 1],
+                outputRange: [12, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {/* HEIGHT & BMI */}
+      <Reanimated.View entering={sectionReveal(0)} layout={LinearTransition.springify().damping(20)} style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Height & BMI</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit height"
+            onPress={() => {
+              setHeightInput(heightCm === null ? "" : String(heightCm));
+              setHeightModalVisible(true);
+            }}
+            style={({ pressed }) => [styles.textAction, pressed && styles.pressed]}
+          >
+            <Ionicons name="create-outline" size={18} color={t.primary} />
+            <Text style={styles.textActionLabel}>{heightCm === null ? "Add height" : "Edit"}</Text>
+          </Pressable>
+        </View>
+        <View style={styles.latestCard}>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryValue}>{heightCm === null ? "—" : formatNumber(heightCm, 1)}</Text>
+            <Text style={styles.summaryUnit}>cm</Text>
+          </View>
+          <View style={styles.latestBottomRow}>
+            <Text style={styles.caption}>Your saved height</Text>
+            <View style={styles.changePill}>
+              <Text style={styles.changePillText}>BMI {bmi === null ? "—" : bmi.toFixed(1)}</Text>
+            </View>
+          </View>
+          <Text style={styles.caption}>{bmiLabel}</Text>
+        </View>
+      </Reanimated.View>
+
       {/* WEIGHT */}
-      <View style={styles.section}>
+      <Reanimated.View entering={sectionReveal(100)} layout={LinearTransition.springify().damping(20)} style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>
             Weight
@@ -536,8 +743,10 @@ function BodyContent({ data }: { data: BodyData }) {
                 const change = changeFromPrevious(entry.value, previous);
 
                 return (
-                  <View
+                  <Reanimated.View
                     key={entry.date}
+                    entering={itemReveal(index * 55)}
+                    layout={LinearTransition.springify().damping(20)}
                     style={[styles.row, !isLast && styles.rowDivider]}
                   >
                     <View style={styles.rowInfo}>
@@ -573,7 +782,7 @@ function BodyContent({ data }: { data: BodyData }) {
                     ) : (
                       <View style={styles.rowDeleteSpacer} />
                     )}
-                  </View>
+                  </Reanimated.View>
                 );
               })}
             </View>
@@ -583,7 +792,7 @@ function BodyContent({ data }: { data: BodyData }) {
             </Text>
           </>
         ) : (
-          <View style={[styles.card, styles.empty]}>
+          <Reanimated.View entering={FadeInDown.duration(420).reduceMotion(ReduceMotion.System)} style={[styles.card, styles.empty]}>
             <Text style={styles.emptyTitle}>No weight entries yet</Text>
             <Text style={styles.emptyText}>
               Add your weight, or sync readings from {HEALTH_SOURCE}.
@@ -605,12 +814,12 @@ function BodyContent({ data }: { data: BodyData }) {
                 <Text style={styles.linkButtonText}>Set up health sync</Text>
               </Pressable>
             </View>
-          </View>
+          </Reanimated.View>
         )}
-      </View>
+      </Reanimated.View>
 
       {/* PROGRESS PHOTOS */}
-      <View style={styles.section}>
+      <Reanimated.View entering={sectionReveal(260)} layout={LinearTransition.springify().damping(20)} style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>
             Progress photos
@@ -618,7 +827,11 @@ function BodyContent({ data }: { data: BodyData }) {
           <Text style={styles.caption}>{photoCount} of 3</Text>
         </View>
 
-        <View style={styles.card}>
+        <Reanimated.View
+          entering={sectionReveal(340)}
+          layout={LinearTransition.springify().damping(20)}
+          style={styles.card}
+        >
           <View style={styles.segment} accessibilityRole="tablist">
             {SLOTS.map((item, index) => {
               const selected = active === index;
@@ -657,7 +870,13 @@ function BodyContent({ data }: { data: BodyData }) {
             style={styles.preview}
           >
             {activePhoto ? (
-              <Image source={{ uri: activePhoto }} style={styles.previewImage} />
+              <Reanimated.View
+                key={`${slot.key}-${activePhoto}`}
+                entering={FadeIn.duration(360).reduceMotion(ReduceMotion.System)}
+                style={StyleSheet.absoluteFill}
+              >
+                <Image source={{ uri: activePhoto }} style={styles.previewImage} />
+              </Reanimated.View>
             ) : (
               <View style={styles.previewEmpty}>
                 <Ionicons name="camera-outline" size={28} color={t.textSecondary} />
@@ -706,12 +925,15 @@ function BodyContent({ data }: { data: BodyData }) {
               </Pressable>
             ) : null}
           </View>
-        </View>
-      </View>
+        </Reanimated.View>
+      </Reanimated.View>
 
       {/* FEEDBACK */}
       {feedback ? (
-        <View
+        <Reanimated.View
+          entering={FadeInDown.springify().damping(19).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOut.duration(180)}
+          layout={LinearTransition.springify().damping(20)}
           accessibilityRole="alert"
           style={[styles.feedback, error && styles.feedbackError]}
         >
@@ -729,7 +951,7 @@ function BodyContent({ data }: { data: BodyData }) {
           >
             <Ionicons name="close" size={18} color={t.textSecondary} />
           </Pressable>
-        </View>
+        </Reanimated.View>
       ) : null}
 
       {/* ADD WEIGHT — dialog glides up with the keyboard so the input stays visible */}
@@ -747,10 +969,13 @@ function BodyContent({ data }: { data: BodyData }) {
             onPress={closeWeightModal}
             accessibilityLabel="Close"
           />
-          <View style={styles.dialog}>
+          <Reanimated.View
+            entering={ZoomIn.springify().damping(18).reduceMotion(ReduceMotion.System)}
+            style={styles.dialog}
+          >
             <Text style={styles.dialogTitle}>Add weight</Text>
             <Text style={styles.dialogText}>
-              Enter your weight for today. It's saved to your Vīta account.
+              Enter your weight for today. It's saved to your Anthrop account.
             </Text>
             <View style={styles.inputRow}>
               <TextInput
@@ -794,17 +1019,77 @@ function BodyContent({ data }: { data: BodyData }) {
                 )}
               </Pressable>
             </View>
-          </View>
+          </Reanimated.View>
+        </Animated.View>
+      </Modal>
+
+      {/* EDIT HEIGHT */}
+      <Modal
+        visible={heightModalVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => !savingHeight && setHeightModalVisible(false)}
+      >
+        <Animated.View style={[styles.dialogRoot, { paddingBottom: heightDialogPadding }]}>
+          <Pressable style={styles.backdrop} disabled={savingHeight} onPress={() => setHeightModalVisible(false)} accessibilityLabel="Close" />
+          <Reanimated.View
+            entering={ZoomIn.springify().damping(18).reduceMotion(ReduceMotion.System)}
+            style={styles.dialog}
+          >
+            <Text style={styles.dialogTitle}>Update height</Text>
+            <Text style={styles.dialogText}>Enter your height in centimetres. Anthrop uses it to calculate BMI and estimate walking distance.</Text>
+            <View style={styles.inputRow}>
+              <TextInput
+                value={heightInput}
+                onChangeText={setHeightInput}
+                placeholder="175"
+                placeholderTextColor={t.textSecondary}
+                keyboardType="decimal-pad"
+                returnKeyType="done"
+                onSubmitEditing={() => void saveHeight()}
+                editable={!savingHeight}
+                accessibilityLabel="Height in centimetres"
+                style={styles.input}
+                autoFocus
+              />
+              <Text style={styles.inputUnit}>cm</Text>
+            </View>
+            <View style={styles.dialogButtons}>
+              {heightCm !== null && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete saved height"
+                  disabled={savingHeight}
+                  onPress={deleteHeight}
+                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.secondaryButtonText, { color: "#DC2626" }]}>Delete</Text>
+                </Pressable>
+              )}
+              <Pressable accessibilityRole="button" disabled={savingHeight} onPress={() => { Keyboard.dismiss(); setHeightModalVisible(false); }} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
+                <Text style={styles.secondaryButtonText}>Cancel</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={savingHeight} onPress={() => void saveHeight()} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+                {savingHeight ? <ActivityIndicator color={t.onPrimary} /> : <Text style={styles.primaryButtonText}>Save</Text>}
+              </Pressable>
+            </View>
+          </Reanimated.View>
         </Animated.View>
       </Modal>
 
       {successMessage ? (
-        <View pointerEvents="none" style={styles.toastWrap}>
-          <View style={styles.toast}>
+        <Reanimated.View
+          pointerEvents="none"
+          entering={FadeInDown.springify().damping(16).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOut.duration(180)}
+          style={styles.toastWrap}
+        >
+          <Reanimated.View style={styles.toast}>
             <Ionicons name="checkmark-circle" size={18} color={t.background} />
             <Text style={styles.toastText}>{successMessage}</Text>
-          </View>
-        </View>
+          </Reanimated.View>
+        </Reanimated.View>
       ) : null}
 
       {/* DELETE WEIGHT CONFIRMATION */}
@@ -822,7 +1107,10 @@ function BodyContent({ data }: { data: BodyData }) {
             onPress={() => !deletingDate && setPendingDelete(null)}
             accessibilityLabel="Cancel delete"
           />
-          <View style={styles.dialog}>
+          <Reanimated.View
+            entering={ZoomIn.springify().damping(18).reduceMotion(ReduceMotion.System)}
+            style={styles.dialog}
+          >
             <Text style={styles.dialogTitle}>Delete this entry?</Text>
             <Text style={styles.dialogText}>
               {pendingDelete
@@ -856,7 +1144,7 @@ function BodyContent({ data }: { data: BodyData }) {
                 )}
               </Pressable>
             </View>
-          </View>
+          </Reanimated.View>
         </View>
       </Modal>
 
@@ -874,7 +1162,10 @@ function BodyContent({ data }: { data: BodyData }) {
             onPress={() => setPhotoMenuVisible(false)}
             accessibilityLabel="Close"
           />
-          <View style={styles.sheet}>
+          <Reanimated.View
+            entering={FadeInDown.springify().damping(18).reduceMotion(ReduceMotion.System)}
+            style={styles.sheet}
+          >
             <Text style={styles.sheetTitle}>{slot.label} photo</Text>
 
             <View style={styles.sheetGroup}>
@@ -907,7 +1198,7 @@ function BodyContent({ data }: { data: BodyData }) {
                   onPress={() => performPhotoAction("remove")}
                 >
                   <Ionicons name="trash-outline" size={22} color={t.danger} />
-                  <Text style={[styles.sheetOptionText, { color: t.danger }]}>
+                  <Text style={[styles.sheetOptionText, { color: "#DC2626" }]}>
                     Remove photo
                   </Text>
                 </Pressable>
@@ -921,7 +1212,7 @@ function BodyContent({ data }: { data: BodyData }) {
             >
               <Text style={styles.secondaryButtonText}>Cancel</Text>
             </Pressable>
-          </View>
+          </Reanimated.View>
         </View>
       </Modal>
 
@@ -942,7 +1233,10 @@ function BodyContent({ data }: { data: BodyData }) {
             onPress={() => setConfirmRemove(false)}
             accessibilityLabel="Cancel"
           />
-          <View style={styles.dialog}>
+          <Reanimated.View
+            entering={ZoomIn.springify().damping(18).reduceMotion(ReduceMotion.System)}
+            style={styles.dialog}
+          >
             <Text style={styles.dialogTitle}>Remove this photo?</Text>
             <Text style={styles.dialogText}>
               Your {slot.label.toLowerCase()} progress photo will be removed. Your weight entries aren't affected.
@@ -973,17 +1267,17 @@ function BodyContent({ data }: { data: BodyData }) {
                 )}
               </Pressable>
             </View>
-          </View>
+          </Reanimated.View>
         </View>
       </Modal>
-    </View>
+    </Animated.View>
   );
 }
 
 function createStyles(t: SemanticColors) {
   return StyleSheet.create({
-    screen: { gap: spacing.xl, paddingBottom: spacing.xl },
-    section: { gap: 10 },
+    screen: { gap: spacing.xxl, paddingBottom: spacing.xxl },
+    section: { gap: spacing.md },
     pressed: { opacity: 0.6 },
     disabled: { opacity: 0.5 },
 
@@ -992,7 +1286,7 @@ function createStyles(t: SemanticColors) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      minHeight: 32,
+      minHeight: 38,
     },
     sectionTitle: {
       color: t.text,
@@ -1010,9 +1304,11 @@ function createStyles(t: SemanticColors) {
     textAction: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 2,
-      minHeight: 36,
-      paddingHorizontal: 6,
+      gap: 5,
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+      borderRadius: 999,
+      backgroundColor: t.primaryTint,
     },
     textActionLabel: { color: t.primary, fontSize: 16, fontWeight: "600" },
 
@@ -1023,39 +1319,49 @@ function createStyles(t: SemanticColors) {
     // Card
     card: {
       backgroundColor: t.surface,
-      borderRadius: 12,
+      borderRadius: 22,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.border,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.lg,
+      shadowColor: "#10241D",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.045,
+      shadowRadius: 16,
+      elevation: 2,
     },
 
     // Latest weight
     latestCard: {
       backgroundColor: t.surface,
-      borderRadius: 16,
+      borderRadius: 24,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.border,
-      paddingHorizontal: 18,
-      paddingVertical: 17,
-      gap: 8,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.xl,
+      gap: spacing.sm,
+      shadowColor: "#10241D",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.055,
+      shadowRadius: 18,
+      elevation: 2,
     },
     latestTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     latestLabelWrap: { flexDirection: "row", alignItems: "center", gap: 9 },
     latestIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
+      width: 38,
+      height: 38,
+      borderRadius: 13,
       backgroundColor: t.primaryTint,
       alignItems: "center",
       justifyContent: "center",
     },
-    latestLabel: { color: t.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 1 },
+    latestLabel: { color: t.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 1.3 },
     latestPill: {
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      borderRadius: 20,
+      borderRadius: 999,
       backgroundColor: t.primaryTint,
       paddingHorizontal: 10,
       paddingVertical: 6,
@@ -1064,7 +1370,7 @@ function createStyles(t: SemanticColors) {
     latestPillText: { color: t.primary, fontSize: 11, fontWeight: "600" },
     latestBottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     changePill: {
-      borderRadius: 8,
+      borderRadius: 999,
       backgroundColor: t.track,
       paddingHorizontal: 9,
       paddingVertical: 5,
@@ -1074,23 +1380,23 @@ function createStyles(t: SemanticColors) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      marginTop: 4,
-      marginBottom: -2,
+      marginTop: spacing.xs,
+      marginBottom: spacing.xs,
     },
     historyTitle: { color: t.text, fontSize: 16, fontWeight: "600" },
     summaryRow: { flexDirection: "row", alignItems: "baseline", gap: 6, marginVertical: 2 },
     summaryValue: {
       color: t.text,
-      fontSize: 38,
-      lineHeight: 44,
-      fontWeight: "600",
-      letterSpacing: -0.5,
+      fontSize: 44,
+      lineHeight: 50,
+      fontWeight: "700",
+      letterSpacing: -1.2,
       fontVariant: ["tabular-nums"],
     },
     summaryUnit: { color: t.textSecondary, fontSize: 17, fontWeight: "500" },
 
     // Weight list
-    row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 66 },
+    row: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 72, paddingVertical: spacing.xs },
     rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
     rowInfo: { flex: 1, minWidth: 0 },
     rowDate: { color: t.text, fontSize: 16, fontWeight: "500" },
@@ -1108,7 +1414,13 @@ function createStyles(t: SemanticColors) {
     rowDeleteSpacer: { width: 32 },
 
     // Empty state
-    empty: { alignItems: "center", paddingVertical: 28, paddingHorizontal: 20 },
+    empty: {
+      alignItems: "center",
+      paddingVertical: spacing.xxxl,
+      paddingHorizontal: spacing.xl,
+      borderStyle: "dashed",
+      backgroundColor: t.primaryTint,
+    },
     emptyTitle: { color: t.text, fontSize: 17, fontWeight: "600" },
     emptyText: {
       color: t.textSecondary,
@@ -1126,8 +1438,8 @@ function createStyles(t: SemanticColors) {
     // Buttons
     primaryButton: {
       flex: 1,
-      minHeight: 48,
-      borderRadius: 10,
+      minHeight: 50,
+      borderRadius: 999,
       backgroundColor: t.primary,
       alignItems: "center",
       justifyContent: "center",
@@ -1135,8 +1447,8 @@ function createStyles(t: SemanticColors) {
     primaryButtonText: { color: t.onPrimary, fontSize: 16, fontWeight: "600" },
     secondaryButton: {
       flex: 1,
-      minHeight: 48,
-      borderRadius: 10,
+      minHeight: 50,
+      borderRadius: 999,
       backgroundColor: t.track,
       alignItems: "center",
       justifyContent: "center",
@@ -1144,17 +1456,17 @@ function createStyles(t: SemanticColors) {
     secondaryButtonText: { color: t.text, fontSize: 16, fontWeight: "600" },
     dangerButton: {
       flex: 1,
-      minHeight: 48,
-      borderRadius: 10,
+      minHeight: 50,
+      borderRadius: 999,
       backgroundColor: t.danger,
       alignItems: "center",
       justifyContent: "center",
     },
     dangerButtonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "600" },
     squareButton: {
-      width: 48,
-      height: 48,
-      borderRadius: 10,
+      width: 50,
+      height: 50,
+      borderRadius: 16,
       backgroundColor: t.dangerTint,
       alignItems: "center",
       justifyContent: "center",
@@ -1164,8 +1476,8 @@ function createStyles(t: SemanticColors) {
     segment: {
       flexDirection: "row",
       backgroundColor: t.track,
-      borderRadius: 9,
-      padding: 2,
+      borderRadius: 14,
+      padding: 3,
     },
     segmentItem: {
       flex: 1,
@@ -1174,7 +1486,7 @@ function createStyles(t: SemanticColors) {
       alignItems: "center",
       justifyContent: "center",
       gap: 5,
-      borderRadius: 7,
+      borderRadius: 11,
     },
     segmentItemActive: {
       backgroundColor: t.surface,
@@ -1184,10 +1496,12 @@ function createStyles(t: SemanticColors) {
     segmentText: { color: t.textSecondary, fontSize: 14, fontWeight: "500" },
     segmentTextActive: { color: t.text, fontWeight: "600" },
     preview: {
-      marginTop: 12,
+      marginTop: spacing.md,
       width: "100%",
       aspectRatio: 1,
-      borderRadius: 10,
+      borderRadius: 20,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
       backgroundColor: t.track,
       overflow: "hidden",
       alignItems: "center",
@@ -1202,16 +1516,16 @@ function createStyles(t: SemanticColors) {
       alignItems: "center",
       justifyContent: "center",
     },
-    photoActions: { flexDirection: "row", gap: 10, marginTop: 12 },
+    photoActions: { flexDirection: "row", gap: spacing.md, marginTop: spacing.md },
 
     // Feedback + toast
     feedback: {
       flexDirection: "row",
       alignItems: "center",
       gap: 10,
-      borderRadius: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      borderRadius: 16,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
       backgroundColor: t.primaryTint,
     },
     feedbackError: { backgroundColor: t.dangerTint },
@@ -1228,10 +1542,15 @@ function createStyles(t: SemanticColors) {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      borderRadius: 10,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      maxWidth: 360,
+      borderRadius: 999,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      maxWidth: 380,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.16,
+      shadowRadius: 16,
+      elevation: 5,
       backgroundColor: t.text,
     },
     toastText: { fontSize: 14, fontWeight: "500", color: t.background },
@@ -1241,10 +1560,17 @@ function createStyles(t: SemanticColors) {
     dialogRoot: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
     dialog: {
       width: "100%",
-      maxWidth: 360,
+      maxWidth: 400,
       backgroundColor: t.surface,
-      borderRadius: 14,
-      padding: 20,
+      borderRadius: 26,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      padding: spacing.xl,
+      shadowColor: "#10241D",
+      shadowOffset: { width: 0, height: 14 },
+      shadowOpacity: 0.18,
+      shadowRadius: 24,
+      elevation: 8,
     },
     dialogTitle: { color: t.text, fontSize: 18, fontWeight: "600" },
     dialogText: {
@@ -1260,10 +1586,10 @@ function createStyles(t: SemanticColors) {
       alignItems: "center",
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.border,
-      borderRadius: 10,
+      borderRadius: 16,
       backgroundColor: t.track,
-      paddingHorizontal: 14,
-      marginBottom: 18,
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.lg,
     },
     input: {
       flex: 1,
@@ -1279,11 +1605,16 @@ function createStyles(t: SemanticColors) {
     sheetRoot: { flex: 1, justifyContent: "flex-end" },
     sheet: {
       backgroundColor: t.background,
-      borderTopLeftRadius: 16,
-      borderTopRightRadius: 16,
-      paddingHorizontal: 16,
-      paddingTop: 18,
-      paddingBottom: 28,
+      borderTopLeftRadius: 30,
+      borderTopRightRadius: 30,
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.xxxl,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: -8 },
+      shadowOpacity: 0.12,
+      shadowRadius: 22,
+      elevation: 16,
     },
     sheetTitle: {
       color: t.textSecondary,
@@ -1294,7 +1625,7 @@ function createStyles(t: SemanticColors) {
     },
     sheetGroup: {
       backgroundColor: t.surface,
-      borderRadius: 12,
+      borderRadius: 20,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.border,
       paddingHorizontal: 16,
@@ -1304,7 +1635,7 @@ function createStyles(t: SemanticColors) {
     sheetOptionText: { color: t.text, fontSize: 17 },
     sheetCancel: {
       minHeight: 52,
-      borderRadius: 12,
+      borderRadius: 999,
       backgroundColor: t.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.border,

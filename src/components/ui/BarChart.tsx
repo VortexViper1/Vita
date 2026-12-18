@@ -1,5 +1,19 @@
-import React from "react";
-import { StyleSheet, View } from "react-native";
+
+import React, { useEffect } from "react";
+import {
+  StyleSheet,
+  View,
+  AccessibilityInfo,
+} from "react-native";
+import Animated, {
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { formatWeekday } from "../../data/format";
 import type { TrendPoint } from "../../data/types";
@@ -21,10 +35,140 @@ interface BarChartProps {
   title: string;
 }
 
-/**
- * A minimal daily bar chart built from Views (no chart dependency). Past days
- * are quiet, today carries the accent, the goal is a single hairline.
- */
+interface AnimatedBarProps {
+  value: number;
+  max: number;
+  height: number;
+  color: string;
+  mutedColor: string;
+  index: number;
+  isLatest: boolean;
+}
+
+function AnimatedBar({
+  value,
+  max,
+  height,
+  color,
+  mutedColor,
+  index,
+  isLatest,
+}: AnimatedBarProps) {
+  const progress = useSharedValue(0);
+  const glowProgress = useSharedValue(0);
+
+  useEffect(() => {
+    progress.value = 0;
+    glowProgress.value = 0;
+
+    progress.value = withDelay(
+      index * 65,
+      withTiming(Math.max(0, value / max), {
+        duration: 850,
+        easing: Easing.out(Easing.cubic),
+      })
+    );
+
+    if (isLatest) {
+      glowProgress.value = withDelay(
+        index * 65 + 650,
+        withTiming(1, {
+          duration: 500,
+          easing: Easing.out(Easing.quad),
+        })
+      );
+    }
+  }, [value, max, index, isLatest, progress, glowProgress]);
+
+  const animatedBarStyle = useAnimatedStyle(() => ({
+    height: Math.max(5, progress.value * height),
+    opacity: 0.35 + progress.value * 0.65,
+  }));
+
+  const animatedGlowStyle = useAnimatedStyle(() => ({
+    opacity: glowProgress.value * 0.32,
+    transform: [
+      { scale: 0.85 + glowProgress.value * 0.25 },
+    ],
+  }));
+
+  const barColor = isLatest ? color : mutedColor;
+
+  return (
+    <View style={styles.slot}>
+      {isLatest && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.barGlow,
+            { backgroundColor: color },
+            animatedGlowStyle,
+          ]}
+        />
+      )}
+
+      <Animated.View
+        style={[
+          styles.bar,
+          animatedBarStyle,
+          { backgroundColor: barColor },
+          isLatest && styles.currentBar,
+        ]}
+      >
+        {isLatest && (
+          <LinearGradient
+            colors={[
+              "rgba(255,255,255,0.38)",
+              "rgba(255,255,255,0.02)",
+            ]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+      </Animated.View>
+    </View>
+  );
+}
+
+function AnimatedGoalLine({
+  bottom,
+  color,
+}: {
+  bottom: number;
+  color: string;
+}) {
+  const reveal = useSharedValue(0);
+
+  useEffect(() => {
+    reveal.value = 0;
+    reveal.value = withDelay(
+      450,
+      withTiming(1, {
+        duration: 650,
+        easing: Easing.out(Easing.cubic),
+      })
+    );
+  }, [bottom, reveal]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleX: reveal.value }],
+    opacity: reveal.value * 0.7,
+  }));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.goalLine,
+        { bottom, backgroundColor: color },
+        animatedStyle,
+      ]}
+    />
+  );
+}
+
+/** Premium animated daily trend chart. */
 export function BarChart({
   data,
   goal,
@@ -35,53 +179,69 @@ export function BarChart({
 }: BarChartProps) {
   const { colors } = useTheme();
 
+  const max = Math.max(
+    goal ?? 0,
+    ...data.map((point) => point.value),
+    1
+  );
+
   if (data.length === 0) {
     return null;
   }
 
-  const max = Math.max(goal ?? 0, ...data.map((point) => point.value), 1);
-
   const summary = data
-    .map((point) => `${formatWeekday(point.date)}: ${formatValue(point.value)}`)
+    .map(
+      (point) =>
+        `${formatWeekday(point.date)}: ${formatValue(point.value)}`
+    )
     .join(". ");
 
+  const accent = color ?? colors.primary;
+  const goalBottom =
+    goal !== undefined && goal > 0
+      ? Math.min(height, (goal / max) * height)
+      : 0;
+
   return (
-    <View accessible accessibilityLabel={`${title}. ${summary}`}>
+    <Animated.View
+      entering={FadeInDown.duration(450).springify().damping(18)}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${title}. ${summary}`}
+    >
       <View style={{ height }}>
         <View style={[styles.bars, { height }]}>
           {data.map((point, index) => {
             const isLatest = index === data.length - 1;
 
             return (
-              <View key={point.date} style={styles.slot}>
-                <View
-                  style={[
-                    styles.bar,
-                    {
-                      height: Math.max(6, (point.value / max) * height),
-                      backgroundColor: isLatest
-                        ? (color ?? colors.primary)
-                        : colors.surfaceMuted,
-                    },
-                  ]}
+              <Animated.View
+                key={point.date}
+                entering={FadeInDown.delay(index * 45)
+                  .duration(350)
+                  .springify()}
+                style={styles.barSlot}
+              >
+                <AnimatedBar
+                  value={point.value}
+                  max={max}
+                  height={height}
+                  color={accent}
+                  mutedColor={colors.surfaceMuted}
+                  index={index}
+                  isLatest={isLatest}
                 />
-              </View>
+              </Animated.View>
             );
           })}
         </View>
 
-        {goal !== undefined && goal > 0 ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.goalLine,
-              {
-                bottom: (goal / max) * height,
-                backgroundColor: colors.textMuted,
-              },
-            ]}
+        {goal !== undefined && goal > 0 && (
+          <AnimatedGoalLine
+            bottom={goalBottom}
+            color={colors.textMuted}
           />
-        ) : null}
+        )}
       </View>
 
       <View style={styles.labels}>
@@ -96,7 +256,7 @@ export function BarChart({
           </Text>
         ))}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -105,6 +265,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     gap: spacing.sm,
+  },
+  barSlot: {
+    flex: 1,
+    height: "100%",
   },
   slot: {
     flex: 1,
@@ -115,14 +279,27 @@ const styles = StyleSheet.create({
   bar: {
     width: "75%",
     maxWidth: 32,
-    borderRadius: 8,
+    minHeight: 5,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  currentBar: {
+    borderTopLeftRadius: 12,
+    borderTopRightRadius: 12,
+  },
+  barGlow: {
+    position: "absolute",
+    bottom: 0,
+    width: "90%",
+    height: "85%",
+    borderRadius: 16,
   },
   goalLine: {
     position: "absolute",
     left: 0,
     right: 0,
     height: 1,
-    opacity: 0.5,
+    transformOrigin: "left",
   },
   labels: {
     flexDirection: "row",

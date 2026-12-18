@@ -1,73 +1,75 @@
+
 /**
- * Application color tokens.
+ * ANTHROP — Premium Visual Color System
  *
- * Direction
- * - Dark (emerald glass): deep forest canvas, translucent emerald surfaces,
- *   soft mint highlights. Depth comes from translucency + 1px borders.
- * - Light: mint-tinted cool canvas with white cards.
+ * Visual direction:
+ * - Dark: Obsidian forest, luminous emerald, electric mint.
+ * - Light: Frosted mint, crisp porcelain, deep botanical green.
+ * - Glass: Layered translucent surfaces with luminous edges.
+ * - Accents: High-energy colors for health metrics and data visualization.
  *
- * All existing token names are unchanged. `glass*` and `sleep*` tokens are
- * additions. `darkColors` is the source of truth for the key set.
+ * Existing token names are preserved.
+ * darkColors remains the source of truth for the key set.
  */
 
 export const darkColors = {
-  // Backgrounds
-  background: "#071510",
-  backgroundRaised: "#0B1D16",
-  backgroundElevated: "#163328",
+  // Backgrounds — cinematic obsidian forest
+  background: "#050D0A",
+  backgroundRaised: "#091711",
+  backgroundElevated: "#10251B",
 
-  // Surfaces (each step is one notch lighter than the last)
-  surface: "#10271E",
-  surfaceAlt: "#163328",
-  surfaceMuted: "#1F4034",
+  // Surfaces — layered emerald depth
+  surface: "#0D2118",
+  surfaceAlt: "#132D21",
+  surfaceMuted: "#1B3B2C",
 
-  // Borders / rules
-  line: "rgba(120,217,179,0.08)",
-  lineStrong: "rgba(120,217,179,0.16)",
-  border: "rgba(160,230,200,0.14)",
-  borderStrong: "rgba(160,230,200,0.28)",
+  // Borders / rules — subtle luminous edges
+  line: "rgba(117,255,190,0.07)",
+  lineStrong: "rgba(117,255,190,0.15)",
+  border: "rgba(151,255,204,0.13)",
+  borderStrong: "rgba(151,255,204,0.30)",
 
-  // Text
-  ink: "#F3F7F4",
-  text: "#F3F7F4",
-  inkSoft: "#B3C5BB",
-  textSecondary: "#B3C5BB",
-  inkMuted: "#8FA59A",
-  textMuted: "#8FA59A",
+  // Text — crisp high-contrast typography
+  ink: "#F4FFF8",
+  text: "#F4FFF8",
+  inkSoft: "#B6D0C1",
+  textSecondary: "#B6D0C1",
+  inkMuted: "#819D8C",
+  textMuted: "#819D8C",
 
-  // Brand / accent (positive, primary actions)
-  green: "#39C99A",
-  greenStrong: "#2DB085",
-  greenDeep: "#1B6B52",
-  primary: "#39C99A",
-  mint: "#78D9B3",
+  // Brand / accent — electric emerald
+  green: "#45F0AC",
+  greenStrong: "#27D995",
+  greenDeep: "#087B50",
+  primary: "#45F0AC",
+  mint: "#A0FFD0",
 
   // Semantic accents
-  cream: "#D8D2C4",
-  amber: "#F2B04A",
-  red: "#FF6B6B",
-  blue: "#4DA3FF",
+  cream: "#E8DFC9",
+  amber: "#FFBF5E",
+  red: "#FF647C",
+  blue: "#62B8FF",
 
-  // Activity rings
-  ringMove: "#F5617F",
-  ringExercise: "#B8E86B",
-  ringStand: "#4FD8E0",
+  // Activity rings — vivid independent identities
+  ringMove: "#FF527A",
+  ringExercise: "#C5FF61",
+  ringStand: "#45E9EF",
 
   // Sleep stages
-  sleepAwake: "#F28B5B",
-  sleepRem: "#F2C14E",
-  sleepCore: "#A7DB5C",
-  sleepDeep: "#39C99A",
+  sleepAwake: "#FF906B",
+  sleepRem: "#FFD166",
+  sleepCore: "#B9F56A",
+  sleepDeep: "#45F0AC",
 
-  // Glass
-  glassFill: "rgba(22,51,40,0.55)",
-  glassFillStrong: "rgba(14,36,28,0.88)",
-  glassBorder: "rgba(255,255,255,0.10)",
-  glassHighlight: "rgba(255,255,255,0.07)",
-  glassGradientStart: "rgba(57,201,154,0.16)",
-  glassGradientEnd: "rgba(16,39,30,0.40)",
-  glowTop: "rgba(57,201,154,0.20)",
-  scrim: "rgba(3,10,7,0.6)",
+  // Glass — layered translucent materials
+  glassFill: "rgba(20,55,38,0.48)",
+  glassFillStrong: "rgba(10,31,21,0.88)",
+  glassBorder: "rgba(215,255,231,0.12)",
+  glassHighlight: "rgba(255,255,255,0.085)",
+  glassGradientStart: "rgba(69,240,172,0.20)",
+  glassGradientEnd: "rgba(13,33,24,0.18)",
+  glowTop: "rgba(69,240,172,0.24)",
+  scrim: "rgba(1,7,4,0.76)",
 
   // Base
   white: "#FFFFFF",
@@ -75,63 +77,63 @@ export const darkColors = {
 } as const;
 
 export const lightColors = {
-  // Backgrounds
-  background: "#EEF5F1",
-  backgroundRaised: "#FFFFFF",
+  // Backgrounds — cool mint atmosphere
+  background: "#EAF4EE",
+  backgroundRaised: "#F9FFFB",
   backgroundElevated: "#FFFFFF",
 
-  // Surfaces (cards are white on the mint canvas; each step is darker)
+  // Surfaces — porcelain and soft botanical tones
   surface: "#FFFFFF",
-  surfaceAlt: "#F3F8F5",
-  surfaceMuted: "#E3EEE8",
+  surfaceAlt: "#F2F9F4",
+  surfaceMuted: "#E1F0E6",
 
   // Borders / rules
-  line: "rgba(20,70,50,0.08)",
-  lineStrong: "rgba(20,70,50,0.18)",
-  border: "rgba(20,70,50,0.14)",
-  borderStrong: "rgba(20,70,50,0.30)",
+  line: "rgba(13,78,47,0.07)",
+  lineStrong: "rgba(13,78,47,0.15)",
+  border: "rgba(13,78,47,0.12)",
+  borderStrong: "rgba(13,78,47,0.26)",
 
   // Text
-  ink: "#10201A",
-  text: "#10201A",
-  inkSoft: "#44564D",
-  textSecondary: "#44564D",
-  inkMuted: "#6E8077",
-  textMuted: "#6E8077",
+  ink: "#0A2116",
+  text: "#0A2116",
+  inkSoft: "#3C5B49",
+  textSecondary: "#3C5B49",
+  inkMuted: "#718A79",
+  textMuted: "#718A79",
 
-  // Brand / accent (positive, primary actions)
-  green: "#1E7F52",
-  greenStrong: "#186B44",
-  greenDeep: "#125236",
-  primary: "#1E7F52",
-  mint: "#2FA36B",
+  // Brand / accent
+  green: "#13A66B",
+  greenStrong: "#078653",
+  greenDeep: "#075B39",
+  primary: "#13A66B",
+  mint: "#45C98D",
 
   // Semantic accents
-  cream: "#7A705C",
-  amber: "#A86200",
-  red: "#D7352F",
-  blue: "#0066CC",
+  cream: "#84765D",
+  amber: "#B87512",
+  red: "#DC4260",
+  blue: "#1976D2",
 
   // Activity rings
-  ringMove: "#E0345B",
-  ringExercise: "#6FCB10",
-  ringStand: "#12AEB4",
+  ringMove: "#E83F68",
+  ringExercise: "#79BD27",
+  ringStand: "#13AEB6",
 
   // Sleep stages
-  sleepAwake: "#D9693A",
-  sleepRem: "#C99A12",
-  sleepCore: "#7BB32E",
-  sleepDeep: "#1E7F52",
+  sleepAwake: "#DE754C",
+  sleepRem: "#D2A52B",
+  sleepCore: "#86B83B",
+  sleepDeep: "#13A66B",
 
   // Glass
-  glassFill: "rgba(255,255,255,0.72)",
-  glassFillStrong: "rgba(255,255,255,0.92)",
-  glassBorder: "rgba(30,127,82,0.14)",
-  glassHighlight: "rgba(255,255,255,0.90)",
-  glassGradientStart: "rgba(30,127,82,0.08)",
-  glassGradientEnd: "rgba(255,255,255,0.60)",
-  glowTop: "rgba(30,127,82,0.12)",
-  scrim: "rgba(16,32,26,0.35)",
+  glassFill: "rgba(255,255,255,0.68)",
+  glassFillStrong: "rgba(255,255,255,0.94)",
+  glassBorder: "rgba(24,112,70,0.13)",
+  glassHighlight: "rgba(255,255,255,0.96)",
+  glassGradientStart: "rgba(49,190,120,0.12)",
+  glassGradientEnd: "rgba(255,255,255,0.48)",
+  glowTop: "rgba(35,174,105,0.14)",
+  scrim: "rgba(5,25,14,0.42)",
 
   // Base
   white: "#FFFFFF",

@@ -1,8 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { RefObject, useEffect, useState } from "react";
+import React, { RefObject, useEffect, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   Keyboard,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,10 +24,15 @@ function useKeyboardVisible() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSubscription = Keyboard.addListener(showEvent, () => {
       setVisible(true);
     });
-    const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
+    const hideSubscription = Keyboard.addListener(hideEvent, () => {
       setVisible(false);
     });
 
@@ -61,49 +69,149 @@ export function AuthLayout({
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardVisible();
 
+  const headerProgress = useRef(new Animated.Value(0)).current;
+  const ambientProgress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const entrance = Animated.timing(headerProgress, {
+      toValue: 1,
+      duration: 520,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+
+    const ambient = Animated.loop(
+      Animated.sequence([
+        Animated.timing(ambientProgress, {
+          toValue: 1,
+          duration: 5200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(ambientProgress, {
+          toValue: 0,
+          duration: 5200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    entrance.start();
+    ambient.start();
+
+    return () => {
+      entrance.stop();
+      ambient.stop();
+    };
+  }, [ambientProgress, headerProgress]);
+
+  const headerStyle = {
+    opacity: headerProgress,
+    transform: [
+      {
+        translateY: headerProgress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [12, 0],
+        }),
+      },
+    ],
+  };
+
+  const ambientStyle = {
+    transform: [
+      {
+        translateY: ambientProgress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, -12],
+        }),
+      },
+      {
+        scale: ambientProgress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.96, 1.04],
+        }),
+      },
+    ],
+  };
+
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: t.background }]}
-      // "padding" on both platforms: Android is edge-to-edge on current Expo.
-      behavior="padding"
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
+      <View style={styles.backgroundDecor} pointerEvents="none">
+        <Animated.View
+          style={[
+            styles.ambientOrb,
+            { backgroundColor: withAlpha(t.primary, t.dark ? 0.12 : 0.075) },
+            ambientStyle,
+          ]}
+        />
+        <View
+          style={[
+            styles.ambientOrbSmall,
+            { backgroundColor: withAlpha(t.primary, t.dark ? 0.055 : 0.04) },
+          ]}
+        />
+      </View>
+
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={[
           styles.content,
           {
             paddingTop: insets.top + spacing.sm,
-            // The keyboard already covers the bottom inset while open.
             paddingBottom: keyboardVisible
               ? spacing.xl
               : insets.bottom + spacing.xl,
           },
         ]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         showsVerticalScrollIndicator={false}
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
       >
-        <View style={styles.topBar}>
+        <Animated.View style={[styles.topBar, headerStyle]}>
           {onBack ? (
             <Pressable
               onPress={onBack}
               accessibilityRole="button"
-              accessibilityLabel="Back"
+              accessibilityLabel="Go back"
               hitSlop={8}
-              style={styles.back}
+              style={({ pressed }) => [
+                styles.back,
+                {
+                  backgroundColor: withAlpha(t.surface, t.dark ? 0.88 : 0.82),
+                  borderColor: t.border,
+                },
+                pressed && styles.pressed,
+              ]}
             >
-              <Ionicons name="chevron-back" size={24} color={t.text} />
+              <Ionicons name="chevron-back" size={21} color={t.text} />
             </Pressable>
           ) : (
-            <View style={styles.back} />
+            <View style={styles.backPlaceholder} />
           )}
 
-          <BrandLogo height={26} />
+          <BrandLogo height={29} />
 
-          <View style={styles.back} />
-        </View>
+          <View style={styles.backPlaceholder} />
+        </Animated.View>
 
-        <View style={styles.header}>
+        <Animated.View style={[styles.header, headerStyle]}>
+          <View style={styles.eyebrow}>
+            <View
+              style={[
+                styles.eyebrowDot,
+                { backgroundColor: t.primary },
+              ]}
+            />
+            <Text style={[styles.eyebrowText, { color: t.textSecondary }]}>
+              ANTHROP  ·  A DAILY RECORD
+            </Text>
+          </View>
+
           <Text
             accessibilityRole="header"
             maxFontSizeMultiplier={1.3}
@@ -111,12 +219,13 @@ export function AuthLayout({
           >
             {title}
           </Text>
+
           {subtitle ? (
             <Text style={[styles.subtitle, { color: t.textSecondary }]}>
               {subtitle}
             </Text>
           ) : null}
-        </View>
+        </Animated.View>
 
         {children}
       </ScrollView>
@@ -139,14 +248,30 @@ export function FormMessage({
     <View
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.message, { backgroundColor: withAlpha(color, 0.1) }]}
+      style={[
+        styles.message,
+        {
+          backgroundColor: withAlpha(color, t.dark ? 0.13 : 0.09),
+          borderColor: withAlpha(color, t.dark ? 0.3 : 0.22),
+        },
+      ]}
     >
-      <Ionicons
-        name={tone === "error" ? "alert-circle-outline" : "checkmark-circle-outline"}
-        size={18}
-        color={color}
-        style={styles.messageIcon}
-      />
+      <View
+        style={[
+          styles.messageIconWrap,
+          { backgroundColor: withAlpha(color, 0.12) },
+        ]}
+      >
+        <Ionicons
+          name={
+            tone === "error"
+              ? "alert-circle-outline"
+              : "checkmark-circle-outline"
+          }
+          size={17}
+          color={color}
+        />
+      </View>
       <Text style={[styles.messageText, { color: t.text }]}>{children}</Text>
     </View>
   );
@@ -154,6 +279,26 @@ export function FormMessage({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  backgroundDecor: {
+    ...StyleSheet.absoluteFill,
+    overflow: "hidden",
+  },
+  ambientOrb: {
+    position: "absolute",
+    top: 95,
+    right: -105,
+    width: 270,
+    height: 270,
+    borderRadius: 135,
+  },
+  ambientOrbSmall: {
+    position: "absolute",
+    top: 330,
+    left: -125,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+  },
   content: {
     flexGrow: 1,
     paddingHorizontal: spacing.xxl,
@@ -162,37 +307,78 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    height: BACK_SIZE,
+    minHeight: BACK_SIZE,
     marginBottom: spacing.xxl,
   },
   back: {
     width: BACK_SIZE,
     height: BACK_SIZE,
-    marginLeft: -10,
+    marginLeft: -8,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  backPlaceholder: {
+    width: BACK_SIZE,
+    height: BACK_SIZE,
+  },
+  pressed: {
+    opacity: 0.7,
+    transform: [{ scale: 0.96 }],
   },
   header: {
     marginBottom: spacing.xl,
     gap: spacing.sm,
   },
+  eyebrow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginBottom: 3,
+  },
+  eyebrowDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  eyebrowText: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 1.25,
+  },
   title: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: "600",
-    letterSpacing: -0.4,
+    fontSize: 31,
+    lineHeight: 37,
+    fontWeight: "700",
+    letterSpacing: -0.9,
   },
   subtitle: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 14.5,
+    lineHeight: 22,
+    maxWidth: 360,
   },
   message: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    borderRadius: 10,
+    alignItems: "center",
+    borderRadius: 15,
+    borderWidth: 1,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 11,
+    marginTop: 4,
   },
-  messageIcon: { marginRight: 8, marginTop: 1 },
-  messageText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  messageIconWrap: {
+    width: 29,
+    height: 29,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
+  messageText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: "500",
+  },
 });

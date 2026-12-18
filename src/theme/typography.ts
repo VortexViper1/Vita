@@ -1,94 +1,94 @@
+
 /**
- * Type scale (system fonts: SF Pro on iOS, Roboto on Android).
+ * ANTHROP — Premium Typography System
  *
- * - Headings are semibold with slightly negative tracking, which keeps large
- *   text tight and legible on small screens.
- * - Body is 16pt for comfortable reading; nothing user-facing drops below 11pt.
- * - `metric` / `metricSmall` use tabular numerals so values don't shift width
- *   as they change.
- * - `label` is the uppercase overline used above sections and metrics.
+ * Direction:
+ * - Editorial display headings.
+ * - Clean, highly readable body text.
+ * - Tight metric numerals.
+ * - Refined uppercase labels.
  *
- * Existing variant names are unchanged; `bodyMedium`, `label` and
- * `metricSmall` are additions.
+ * Existing variant names are preserved.
  */
 
 export const typography = {
   display: {
-    fontSize: 36,
-    lineHeight: 42,
-    fontWeight: "600" as const,
-    letterSpacing: -0.9,
+    fontSize: 38,
+    lineHeight: 44,
+    fontWeight: "700" as const,
+    letterSpacing: -1.4,
   },
 
   heading1: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: "600" as const,
-    letterSpacing: -0.6,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: "700" as const,
+    letterSpacing: -0.9,
   },
 
   heading2: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: "600" as const,
-    letterSpacing: -0.35,
+    fontSize: 23,
+    lineHeight: 29,
+    fontWeight: "700" as const,
+    letterSpacing: -0.55,
   },
 
   heading3: {
-    fontSize: 17,
-    lineHeight: 24,
+    fontSize: 18,
+    lineHeight: 25,
     fontWeight: "600" as const,
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
 
   body: {
     fontSize: 16,
     lineHeight: 24,
     fontWeight: "400" as const,
-    letterSpacing: -0.1,
+    letterSpacing: -0.15,
   },
 
   bodyMedium: {
     fontSize: 16,
     lineHeight: 24,
     fontWeight: "500" as const,
-    letterSpacing: -0.1,
+    letterSpacing: -0.2,
   },
 
   bodySmall: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
     fontWeight: "400" as const,
+    letterSpacing: 0,
   },
 
   caption: {
     fontSize: 11,
-    lineHeight: 15,
+    lineHeight: 16,
     fontWeight: "500" as const,
-    letterSpacing: 0.2,
+    letterSpacing: 0.25,
   },
 
   label: {
-    fontSize: 11,
+    fontSize: 10,
     lineHeight: 15,
-    fontWeight: "600" as const,
-    letterSpacing: 0.8,
+    fontWeight: "700" as const,
+    letterSpacing: 1.15,
     textTransform: "uppercase" as const,
   },
 
   metric: {
-    fontSize: 34,
-    lineHeight: 38,
-    fontWeight: "600" as const,
-    letterSpacing: -0.8,
+    fontSize: 36,
+    lineHeight: 42,
+    fontWeight: "700" as const,
+    letterSpacing: -1.35,
     fontVariant: ["tabular-nums"] as "tabular-nums"[],
   },
 
   metricSmall: {
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 23,
+    lineHeight: 29,
     fontWeight: "600" as const,
-    letterSpacing: -0.35,
+    letterSpacing: -0.55,
     fontVariant: ["tabular-nums"] as "tabular-nums"[],
   },
 } as const;
